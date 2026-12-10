@@ -14,7 +14,7 @@ import {safeAssetUrl} from './normalize.js';
 import {referenceIconUrl} from './reference-icons.js';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
-const staticFiles=new Map(['index.html','i18n.js','i18n-catalog.js','byname-catalog.js','i18n.css','career.js','preferences.js','personal-records.js','player-card.js','kill-details.js','release-notes.js','view-data.js','app.js','radar.js','radar-compare.js','radar-export.js','radar-view.js','metrics.js','chart-dialog.js','grade-chart.js','score-export.js','style.css','manage.js','manage.css','update.js','diagnostics.js'].map(name=>['/'+name,path.join(root,'../dist',name)]));
+const staticFiles=new Map(['index.html','i18n.js','i18n-catalog.js','byname-catalog.js','i18n.css','career.js','preferences.js','personal-records.js','player-card.js','kill-details.js','release-notes.js','view-data.js','app.js','search-engine.js','search.js','radar.js','radar-compare.js','radar-export.js','radar-view.js','metrics.js','chart-dialog.js','grade-chart.js','score-export.js','style.css','manage.js','manage.css','update.js','diagnostics.js'].map(name=>['/'+name,path.join(root,'../dist',name)]));
 for(const name of ['reference.js','reference-data.js','reference-icons.js','reference-i18n.js','reference.css','reference-NOTICE.txt'])staticFiles.set('/'+name,path.join(root,'../dist',name));
 staticFiles.set('/LICENSE',path.join(root,'../LICENSE'));
 for(const name of ['MPLUSRounded1c-ExtraBold.ttf','OFL.txt','INKLING-NOTICE.txt'])staticFiles.set('/fonts/'+name,path.join(root,'../dist/fonts',name));

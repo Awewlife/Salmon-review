@@ -1,0 +1,479 @@
+'use strict';
+window.SalmonSearch = (() => {
+  const DEFAULT_QUICK_QUERIES = [
+    '我杀怪最多的是哪一场',
+    '搬蛋最多的是哪一场',
+    '杀垫肩飞鱼最多',
+    '当前排班胜率',
+    '头目战记录'
+  ];
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+
+  const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Hong_Kong',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+
+  function formatTime(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '—' : dateFmt.format(d);
+  }
+
+  function fmtNum(value) {
+    return Number.isFinite(value)
+      ? value.toLocaleString('zh-CN', { maximumFractionDigits: 1 })
+      : '—';
+  }
+
+  function getDialog() {
+    return document.querySelector('#search-dialog');
+  }
+
+  function isDialogOpen(dialog) {
+    return Boolean(dialog && (dialog.open || dialog.hasAttribute?.('open')));
+  }
+
+  function getCurrentShiftId() {
+    if (typeof window.currentShiftId === 'function') {
+      const active = window.currentShiftId();
+      if (active) return active;
+    }
+    const select = document.querySelector('#shift-select');
+    if (select && select.value) return select.value;
+    return window.SALMON_DATA?.shifts?.[0]?.id ?? null;
+  }
+
+  function getQuickQueries() {
+    const engine = window.SalmonSearchEngine;
+    if (engine && typeof engine.quickQueries === 'function') {
+      const list = engine.quickQueries(window.SALMON_DATA, getCurrentShiftId());
+      if (Array.isArray(list) && list.length) return list;
+    }
+    if (Array.isArray(engine?.QUICK_QUERIES) && engine.QUICK_QUERIES.length) {
+      return engine.QUICK_QUERIES;
+    }
+    return DEFAULT_QUICK_QUERIES;
+  }
+
+  function renderResultPill(job) {
+    if (!job) return '';
+    if (job.interrupted) {
+      return '<span class="result disconnected">掉线</span>';
+    }
+    const clear = Boolean(job.clear);
+    const waveLabel = clear ? 'clear!!' : `WAVE ${esc(job.failedWave ?? '?')} 失败`;
+    const kingHtml = job.king
+      ? `<span class="result-divider">/</span><span class="king-label ${job.king.clear ? 'king-cleared' : ''}" title="${job.king.clear ? '头目已击倒' : '头目未击倒'}">${esc(job.king.name)}<span class="sr-only">（${job.king.clear ? '已击倒' : '未击倒'}）</span></span>`
+      : '';
+    return `<span class="result-group"><span class="result ${clear ? '' : 'fail'}">${waveLabel}</span>${kingHtml}</span>`;
+  }
+
+  function defaultSecondary(job) {
+    if (!job) return '';
+    const parts = [];
+    if (job.index != null) parts.push(`第 ${job.index} 场`);
+    if (Number.isFinite(job.hazard)) parts.push(`危险度 ${fmtNum(job.hazard)}%`);
+    if (job.grade) {
+      parts.push(Number.isFinite(job.gradePoint) ? `${job.grade} ${fmtNum(job.gradePoint)}` : String(job.grade));
+    }
+    return parts.join(' · ');
+  }
+
+  function renderJobCard(job, options = {}) {
+    if (!job || !job.id) return '';
+    const rankLabel = options.rankLabel ?? '';
+    const tied = Boolean(options.tied);
+    const displayValue = options.displayValue ?? '';
+    const secondary = options.secondary || defaultSecondary(job);
+    const compact = Boolean(options.compact);
+    return `<a class="search-result-card${compact ? ' is-compact' : ''}" href="#${esc(job.id)}" data-search-job="${esc(job.id)}">`
+      + (rankLabel
+        ? `<div class="search-rank-col"><span class="search-rank">${esc(rankLabel)}</span>${tied ? '<span class="search-tie-badge">并列</span>' : ''}</div>`
+        : '')
+      + `<div class="search-card-main">`
+      + `<div class="search-card-top"><span class="search-stage-name">${esc(job.stage?.name || '未知场地')}</span><span class="search-card-time">${esc(formatTime(job.time))}</span>${renderResultPill(job)}</div>`
+      + (secondary ? `<div class="search-card-secondary">${esc(secondary)}</div>` : '')
+      + `</div>`
+      + `<div class="search-card-metric">${displayValue ? `<span class="search-metric-value">${esc(displayValue)}</span>` : ''}<span class="search-card-arrow" aria-hidden="true">→</span></div>`
+      + `</a>`;
+  }
+
+  function renderInitialGuide() {
+    return `<div class="search-guide">`
+      + `<p class="search-guide-lead">支持直接用自然语言查询本地已保存的打工战绩，点击任意结果即可跳转至该场详情。</p>`
+      + `<ul class="search-guide-list">`
+      + `<li><strong>极值纪录</strong>：我杀怪最多的是哪一场、个人搬蛋最多、团队红蛋最高</li>`
+      + `<li><strong>特定怪物</strong>：杀垫肩飞鱼最多、杀蛇鱼最多、击倒铁球鱼前 5</li>`
+      + `<li><strong>地图胜率</strong>：漂浮落难船胜率、卷堡通过率、新卷堡失败场次</li>`
+      + `<li><strong>武器 / 队友</strong>：用滚筒的场次、和指定队友一起打的胜率</li>`
+      + `<li><strong>特殊波次</strong>：烤架鱼、狂潮、雾、头目战记录</li>`
+      + `<li><strong>当前排班</strong>：本期搬蛋最多、当前排班胜率、这一期击杀排名</li>`
+      + `</ul>`
+      + `</div>`;
+  }
+
+  function renderTags(tags) {
+    if (!Array.isArray(tags) || !tags.length) return '';
+    return `<div class="search-tags" aria-label="已解析查询条件">${tags.map(tag => `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`;
+  }
+
+  function renderHeadline(result) {
+    const badges = [];
+    if (Number(result.tieCount) > 1) {
+      badges.push(`<span class="search-tie-badge">共 ${esc(result.tieCount)} 场并列</span>`);
+    }
+    if (Number(result.excludedCount) > 0) {
+      badges.push(`<span class="search-excluded-note">已排除 ${esc(result.excludedCount)} 场掉线或结算不完整记录</span>`);
+    }
+    const text = result.message ? `<span class="search-headline-text">${esc(result.message)}</span>` : '';
+    if (!text && !badges.length) return '';
+    return `<div class="search-headline">${text}${badges.length ? `<div class="search-headline-meta">${badges.join('')}</div>` : ''}</div>`;
+  }
+
+  function renderAggregate(result) {
+    const summary = result.summary;
+    if (!summary) return '';
+    const metaPills = [];
+    if (Number.isFinite(summary.sampleCount)) {
+      metaPills.push(`<span>统计 ${esc(summary.sampleCount)} 场</span>`);
+    }
+    if (Number.isFinite(summary.clears) || Number.isFinite(summary.fails)) {
+      metaPills.push(`<span>${esc(summary.clears ?? 0)} 场通过 / ${esc(summary.fails ?? 0)} 场失败</span>`);
+    }
+    if (Number.isFinite(summary.avgWaves)) {
+      metaPills.push(`<span>平均通过 ${esc(fmtNum(summary.avgWaves))} / 3 波</span>`);
+    }
+    if (Number.isFinite(summary.min) && Number.isFinite(summary.max)) {
+      const unit = summary.unit ? ` ${esc(summary.unit)}` : '';
+      metaPills.push(`<span>单场范围 ${esc(fmtNum(summary.min))}–${esc(fmtNum(summary.max))}${unit}</span>`);
+    }
+
+    let html = `<section class="search-summary-card">`
+      + `<div class="search-summary-label">${esc(summary.label || '统计结果')}</div>`
+      + `<div class="search-summary-value">${esc(summary.displayValue ?? '—')}</div>`
+      + (metaPills.length ? `<div class="search-summary-meta">${metaPills.join('')}</div>` : '')
+      + `</section>`;
+
+    if (summary.bestJob && summary.bestJob.id) {
+      const bestVal = summary.bestDisplayValue
+        || (Number.isFinite(summary.max)
+          ? `${fmtNum(summary.max)}${summary.unit ? summary.unit : ''}`
+          : `${(summary.bestJob.players?.find(p => p.me) ?? summary.bestJob.players?.[0])?.eggs ?? summary.bestJob.eggs ?? '—'} 蛋`);
+      html += `<div class="search-subblock">`
+        + `<div class="search-subblock-title">最高单场</div>`
+        + `<div class="search-result-list">${renderJobCard(summary.bestJob, {
+          rankLabel: '最高单场',
+          displayValue: bestVal
+        })}</div>`
+        + `</div>`;
+    }
+
+    if (Array.isArray(summary.recentJobs) && summary.recentJobs.length) {
+      html += `<div class="search-subblock">`
+        + `<div class="search-subblock-title">相关对局（点击跳转）</div>`
+        + `<div class="search-result-list search-recent-list">${summary.recentJobs.map(job => {
+          const me = job.players?.find(p => p.me) ?? job.players?.[0];
+          const metricText = me && Number.isFinite(me.eggs) && Number.isFinite(me.kills)
+            ? `搬蛋 ${me.eggs} · 击杀 ${me.kills}`
+            : (Number.isFinite(job.eggs) ? `团队 ${job.eggs} 蛋` : '');
+          return renderJobCard(job, { displayValue: metricText, compact: true });
+        }).join('')}</div>`
+        + `</div>`;
+    }
+
+    return html;
+  }
+
+  function renderItems(result) {
+    const items = Array.isArray(result.items) ? result.items : [];
+    if (!items.length) return '';
+    return `<div class="search-result-list">${items.map(item => renderJobCard(item.job, {
+      rankLabel: item.rank != null ? `#${item.rank}` : '',
+      tied: Boolean(item.tied),
+      displayValue: item.displayValue ?? '',
+      secondary: item.secondary || ''
+    })).join('')}</div>`;
+  }
+
+  function renderEmpty(result) {
+    const status = result.status || 'no_matches';
+    const fallbackMessages = {
+      no_data: '当前还没有可查询的本地战绩记录。',
+      no_matches: '没有找到符合条件的对局记录。',
+      unrecognized: '暂时没看懂这个查询条件。'
+    };
+    const hints = {
+      no_data: '请先在「数据与同步」中导入记录或连接账号同步战绩。',
+      no_matches: '可以放宽地图、怪物、波次或排班范围条件，或点击上方快捷示例重试。',
+      unrecognized: '试试加上具体指标（如杀怪、搬蛋、胜率）或地图/怪物名称，也可以直接点击上方快捷示例。'
+    };
+    const message = result.message || fallbackMessages[status] || fallbackMessages.no_matches;
+    const hint = hints[status] || hints.no_matches;
+    const excludedNote = Number(result.excludedCount) > 0
+      ? `<p class="search-empty-note">已排除 ${esc(result.excludedCount)} 场掉线或结算不完整记录。</p>`
+      : '';
+    return `<div class="search-empty" role="status">`
+      + `<p class="search-empty-title">${esc(message)}</p>`
+      + `<p class="search-empty-hint">${esc(hint)}</p>`
+      + excludedNote
+      + `</div>`;
+  }
+
+  function renderResult(result) {
+    if (!result) return renderInitialGuide();
+    const tagsHtml = renderTags(result.tags);
+    const isEmpty = !result.ok || result.kind === 'empty'
+      || result.status === 'no_data'
+      || result.status === 'no_matches'
+      || result.status === 'unrecognized';
+
+    if (isEmpty) {
+      return `${tagsHtml}${renderEmpty(result)}`;
+    }
+
+    const headlineHtml = renderHeadline(result);
+    if (result.kind === 'aggregate' && result.summary) {
+      return `${tagsHtml}${headlineHtml}${renderAggregate(result)}`;
+    }
+
+    const listHtml = renderItems(result);
+    if (!listHtml) {
+      return `${tagsHtml}${renderEmpty(result)}`;
+    }
+    return `${tagsHtml}${headlineHtml}${listHtml}`;
+  }
+
+  function renderChipsMarkup(queries) {
+    return queries
+      .map(q => `<button type="button" class="search-chip" data-search-chip="${esc(q)}">${esc(q)}</button>`)
+      .join('');
+  }
+
+  function findClosest(target, selector, attrName) {
+    if (!target) return null;
+    if (typeof target.closest === 'function') return target.closest(selector);
+    let node = target;
+    while (node) {
+      if (node.getAttribute && node.getAttribute(attrName) !== null) return node;
+      if (node.dataset && attrName === 'data-search-job' && node.dataset.searchJob) return node;
+      if (node.dataset && attrName === 'data-search-chip' && node.dataset.searchChip) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function jumpToJob(jobId) {
+    if (!jobId) return;
+    close();
+    const targetHash = '#' + jobId;
+    if (location.hash === targetHash) {
+      const evt = typeof HashChangeEvent === 'function'
+        ? new HashChangeEvent('hashchange')
+        : new Event('hashchange');
+      window.dispatchEvent(evt);
+    } else {
+      location.hash = jobId;
+    }
+  }
+
+  let wiredDialog = null;
+
+  function ensureDialogContent(dialog) {
+    const chipsHtml = renderChipsMarkup(getQuickQueries());
+    if (!dialog.querySelector('#search-form')) {
+      dialog.innerHTML = `<header class="search-header">`
+        + `<div><h2 id="search-title">智能搜索</h2><p class="subtext">本地离线解析 · 跨全历史与当前排班查询战绩</p></div>`
+        + `<button type="button" class="close-chat" data-search-close aria-label="关闭智能搜索">×</button>`
+        + `</header>`
+        + `<div class="search-body">`
+        + `<form id="search-form" class="search-form" role="search">`
+        + `<input id="search-input" type="search" placeholder="试试问：我杀怪最多的是哪一场、杀垫肩飞鱼最多、漂浮落难船胜率…" autocomplete="off" aria-label="输入搜索问题">`
+        + `<button type="submit" class="button primary">搜索</button>`
+        + `</form>`
+        + `<div class="search-chips" role="group" aria-label="快捷示例问题">${chipsHtml}</div>`
+        + `<div id="search-results" aria-live="polite">${renderInitialGuide()}</div>`
+        + `</div>`;
+    } else {
+      const chipsWrap = dialog.querySelector('.search-chips');
+      if (chipsWrap) chipsWrap.innerHTML = chipsHtml;
+    }
+
+    if (wiredDialog !== dialog) {
+      wiredDialog = dialog;
+
+      dialog.addEventListener('submit', e => {
+        const form = findClosest(e.target, '#search-form', 'id');
+        if (!form && e.target?.id !== 'search-form') return;
+        e.preventDefault();
+        const input = dialog.querySelector('#search-input');
+        run(input ? input.value : '');
+      });
+
+      dialog.addEventListener('click', e => {
+        if (e.target === dialog) {
+          close();
+          return;
+        }
+        const closeBtn = findClosest(e.target, '[data-search-close]', 'data-search-close');
+        if (closeBtn) {
+          close();
+          return;
+        }
+        const chip = findClosest(e.target, '[data-search-chip]', 'data-search-chip');
+        if (chip) {
+          const query = chip.dataset?.searchChip ?? chip.getAttribute?.('data-search-chip') ?? chip.textContent ?? '';
+          const input = dialog.querySelector('#search-input');
+          if (input) input.value = query;
+          run(query);
+          return;
+        }
+        const card = findClosest(e.target, '[data-search-job]', 'data-search-job');
+        if (card) {
+          e.preventDefault();
+          const jobId = card.dataset?.searchJob ?? card.getAttribute?.('data-search-job');
+          jumpToJob(jobId);
+        }
+      });
+
+      dialog.addEventListener('cancel', e => {
+        e.preventDefault();
+        close();
+      });
+    }
+  }
+
+  function run(rawText) {
+    const text = String(rawText ?? '').trim();
+    const dialog = getDialog();
+    const input = dialog?.querySelector('#search-input');
+    const resultsEl = dialog?.querySelector('#search-results');
+
+    if (input && input.value !== String(rawText ?? '')) {
+      input.value = String(rawText ?? '');
+    }
+
+    if (!text) {
+      if (resultsEl) resultsEl.innerHTML = renderInitialGuide();
+      return null;
+    }
+
+    const engine = window.SalmonSearchEngine;
+    let result;
+    if (engine && typeof engine.search === 'function') {
+      result = engine.search(text, window.SALMON_DATA, getCurrentShiftId());
+    } else {
+      result = {
+        ok: false,
+        status: 'no_data',
+        spec: { raw: text },
+        kind: 'empty',
+        totalCandidateJobs: 0,
+        excludedCount: 0,
+        matchedCount: 0,
+        items: [],
+        tieCount: 0,
+        summary: null,
+        tags: [],
+        message: '搜索引擎尚未加载完成，请稍后重试。'
+      };
+    }
+
+    if (resultsEl) {
+      resultsEl.innerHTML = renderResult(result);
+    }
+    return result;
+  }
+
+  function open(initialQuery) {
+    const dialog = getDialog();
+    if (!dialog) return false;
+    ensureDialogContent(dialog);
+
+    if (!isDialogOpen(dialog)) {
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+        try { dialog.open = true; } catch {}
+      }
+    }
+
+    const input = dialog.querySelector('#search-input');
+    if (typeof initialQuery === 'string') {
+      if (input) input.value = initialQuery;
+      if (initialQuery.trim()) run(initialQuery);
+    }
+    if (input && typeof input.focus === 'function') {
+      input.focus();
+      if (input.value && typeof input.select === 'function') input.select();
+    }
+    return true;
+  }
+
+  function close() {
+    const dialog = getDialog();
+    if (!dialog || !isDialogOpen(dialog)) return;
+    if (typeof dialog.close === 'function' && dialog.open) {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+      try { dialog.open = false; } catch {}
+    }
+  }
+
+  function bindGlobalTriggers() {
+    const navBtn = document.querySelector('#nav-search');
+    if (navBtn && !navBtn.__salmonSearchBound) {
+      navBtn.__salmonSearchBound = true;
+      navBtn.addEventListener('click', () => open());
+    }
+  }
+
+  document.addEventListener('keydown', e => {
+    const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'k') {
+      e.preventDefault();
+      const dialog = getDialog();
+      if (isDialogOpen(dialog)) {
+        const input = dialog.querySelector('#search-input');
+        input?.focus?.();
+        input?.select?.();
+      } else {
+        open();
+      }
+      return;
+    }
+    if (key === 'escape') {
+      const dialog = getDialog();
+      if (isDialogOpen(dialog)) {
+        e.preventDefault();
+        close();
+      }
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    const dialog = getDialog();
+    if (isDialogOpen(dialog)) close();
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindGlobalTriggers);
+  } else {
+    bindGlobalTriggers();
+  }
+
+  return { open, close, run, renderResult };
+})();

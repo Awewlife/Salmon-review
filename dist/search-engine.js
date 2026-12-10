@@ -1,0 +1,1512 @@
+'use strict';
+window.SalmonSearchEngine = (() => {
+  const DEFAULT_FILTERS = Object.freeze({
+    stage: null,
+    weapon: null,
+    special: null,
+    boss: null,
+    king: null,
+    kingClear: null,
+    teammate: null,
+    event: null,
+    tide: null,
+    outcome: null,
+    failedWave: null,
+    minHazard: null,
+    maxHazard: null,
+    grade: null
+  });
+
+  const DEFAULT_SPEC = Object.freeze({
+    raw: '',
+    scope: 'all',
+    shiftId: null,
+    excludeInvalid: true,
+    filters: DEFAULT_FILTERS,
+    metric: null,
+    operation: null,
+    limit: 5,
+    confidence: 0,
+    matchedTokens: Object.freeze([]),
+    tags: Object.freeze([])
+  });
+
+  const METRICS = Object.freeze({
+    'me.kills': Object.freeze({ key: 'me.kills', label: '个人击杀', unit: '只', summable: true }),
+    'me.eggs': Object.freeze({ key: 'me.eggs', label: '个人搬蛋', unit: '颗', summable: true }),
+    'me.assist': Object.freeze({ key: 'me.assist', label: '个人协助搬蛋', unit: '颗', summable: true }),
+    'me.power': Object.freeze({ key: 'me.power', label: '个人红蛋', unit: '颗', summable: true }),
+    'me.rescues': Object.freeze({ key: 'me.rescues', label: '个人救援', unit: '次', summable: true }),
+    'me.deaths': Object.freeze({ key: 'me.deaths', label: '个人被救援', unit: '次', summable: true }),
+    'team.eggs': Object.freeze({ key: 'team.eggs', label: '团队搬蛋', unit: '颗', summable: true }),
+    'team.kills': Object.freeze({ key: 'team.kills', label: '团队击杀', unit: '只', summable: true }),
+    'team.power': Object.freeze({ key: 'team.power', label: '团队红蛋', unit: '颗', summable: true }),
+    'boss.me': Object.freeze({ key: 'boss.me', label: '个人击杀', unit: '只', summable: true }),
+    'boss.team': Object.freeze({ key: 'boss.team', label: '团队击杀', unit: '只', summable: true }),
+    'boss.appeared': Object.freeze({ key: 'boss.appeared', label: '出现数量', unit: '只', summable: true }),
+    'hazard': Object.freeze({ key: 'hazard', label: '危险度', unit: '%', summable: false }),
+    'gradePoint': Object.freeze({ key: 'gradePoint', label: '段位分数', unit: '', summable: false }),
+    'passedWaves': Object.freeze({ key: 'passedWaves', label: '通过波次', unit: '波', summable: true }),
+    'jobPoint': Object.freeze({ key: 'jobPoint', label: '打工点数', unit: 'p', summable: true }),
+    'scales.gold': Object.freeze({ key: 'scales.gold', label: '金鳞片', unit: '片', summable: true }),
+    'scales.silver': Object.freeze({ key: 'scales.silver', label: '银鳞片', unit: '片', summable: true }),
+    'scales.bronze': Object.freeze({ key: 'scales.bronze', label: '铜鳞片', unit: '片', summable: true }),
+    'scales.total': Object.freeze({ key: 'scales.total', label: '总鳞片', unit: '片', summable: true })
+  });
+
+  const ALIASES = Object.freeze({
+    bosses: Object.freeze({
+      '垫肩飞鱼': ['垫肩飞鱼', '墊肩飛魚', '垃圾桶', '导弹', '飞鱼', '肩垫', 'flyfish', 'カタパッド'],
+      '高塔鱼': ['高塔鱼', '高塔魚', '铁塔', '高塔', '激光塔', 'stinger', 'タワー'],
+      '铁球鱼': ['铁球鱼', '鐵球魚', '铁球', '大炮', '炮手', 'big shot', 'bigshot', 'テッキュウ'],
+      '炸弹鱼': ['炸弹鱼', '炸彈魚', '大绿帽', '绿帽', '炸弹', '爆弹', '爆彈', 'steelhead', 'バクダン'],
+      '蛇鱼': ['蛇鱼', '蛇魚', '长蛇', '大蛇', '钢蛇', '鋼蛇', 'steel eel', 'steeleel', 'ヘビ'],
+      '铁板鱼': ['铁板鱼', '鐵板魚', '铁板', '鐵板', '小车', '小車', '铲车', '鏟車', 'scrapper', 'テッパン'],
+      '鼹鼠鱼': ['鼹鼠鱼', '鼴鼠魚', '鼹鼠', '鼴鼠', '地鼠', '鲨鱼嘴', '大嘴', 'maws', 'モグラ'],
+      '蝙蝠鱼': ['蝙蝠鱼', '蝙蝠魚', '蝙蝠', '雨伞', '雨傘', 'drizzler', 'コウモリ'],
+      '柱鱼': ['柱鱼', '柱魚', '柱子', '电线杆', '電線桿', '旋转柱', 'fish stick', 'fishstick', 'ハシラ'],
+      '潜水鱼': ['潜水鱼', '潛水魚', '潜水', '潛水', '海豚', '圈圈', '画圈', '畫圈', 'flipper-flopper', 'flipper', 'ダイバー'],
+      '锅盖鱼': ['锅盖鱼', '鍋蓋魚', '锅盖', '鍋蓋', '飞碟', '飛碟', 'ufo', "slammin' lid", 'slammin lid', 'ナベブタ'],
+      '金鲑鱼': ['金鲑鱼', '金鮭魚', '金鱼', '金魚', 'goldie', 'キンシャケ'],
+      '烤架鱼': ['烤架鱼', '烤架魚', '烤架', '铁板烧', '鐵板燒', 'griller', 'グリル'],
+      '泥鲑鱼': ['泥鲑鱼', '泥鮭魚', '泥鱼', '泥魚', '泥巴', 'mudmouth', 'ドロシャケ'],
+      '直升机鲑鱼': ['直升机鲑鱼', '直升機鮭魚', '直升机', '直升機', 'chinook', 'シャケコプター']
+    }),
+    kings: Object.freeze({
+      '横纲': ['横纲', '橫綱', '胖子', '相扑', '相撲', 'cohozuna', 'ヨコヅナ'],
+      '辰龙': ['辰龙', '辰龍', '飞龙', '飛龍', '长龙', '長龍', 'horrorboros', 'タツ'],
+      '巨颚': ['巨颚', '巨顎', '大颚', '大顎', '巨鳄', '巨鱷', '大白鲨', '大白鯊', 'megalodontia', 'ジョー'],
+      '头目联合': ['头目联合', '頭目聯合', '三头目', '三頭目', '三王', 'triumvirate', 'オカシラ連合']
+    }),
+    stages: Object.freeze({
+      '漂浮落难船': ['漂浮落难船', '漂浮落難船', '落难船', '落難船', '破船', '难破船', '難破船', '沉船', "marooner's bay", 'marooners bay', '難破船ドン・ブラコ'],
+      '鲑坝': ['鲑坝', '鮭壩', '水坝', '水壩', '大坝', '大壩', 'spawning grounds', 'シェケナダム'],
+      '新卷堡': ['新卷堡', '卷堡', '城堡', 'sockeye station', 'アラマキ砦'],
+      '麦年海洋发电所': ['麦年海洋发电所', '麥年海洋發電所', '发电所', '發電所', '发电厂', '發電廠', '麦年', '麥年', '电厂', '電廠', 'gone fission hydroplant', 'hydroplant', 'ムニ・エール海洋発電所'],
+      '生筋子系统交流道遗址': ['生筋子系统交流道遗址', '生筋子系統交流道遺址', '生筋子', '交流道', '高架桥', '高架橋', "jammin' salmon junction", 'junction', 'すじこジャンクション跡'],
+      '时不知鲑烟熏工房': ['时不知鲑烟熏工房', '時不知鮭煙燻工房', '烟熏工房', '煙燻工房', '工房', '时不知', '時不知', 'salmonid smokeyard', 'smokeyard', 'トキシラズいぶし工房'],
+      '鲑鱼心脏斗技场': ['鲑鱼心脏斗技场', '鮭魚心臟鬥技場', '斗技场', '鬥技場', '竞技场', '競技場', 'bonerattle arena', 'bonerattle', 'どんぴこ闘技場']
+    }),
+    events: Object.freeze({
+      '狂潮': ['狂潮', '光蝇', '光蠅', '光萤', '光螢', '暴走', 'rush', 'glowflies', 'ラッシュ'],
+      '雾': ['雾天', '霧天', '起雾', '起霧', '浓雾', '濃霧', '大雾', '大霧', 'fog', '雾', '霧'],
+      '烤架鱼进发': ['烤架鱼进发', '烤架魚進發', '烤架鱼来袭', '烤架魚來襲', '烤架局', '烤架波', 'グリル発進'],
+      '走私鱼来袭': ['走私鱼来袭', '走私魚來襲', '走私鱼', '走私魚', '母舰', '母艦', '飞船', '飛船', 'mothership', 'ハコビヤ襲来'],
+      '寻找金鲑鱼': ['寻找金鲑鱼', '尋找金鮭魚', '寻金', '尋金', '开井盖', '開井蓋', '井盖', '井蓋', 'goldie seeking', 'キンシャケ探し'],
+      '大胖鱼大量出现': ['大胖鱼大量出现', '大胖魚大量出現', '大胖潮', '大炮波', '炮台', 'cohock charge', 'ドスコイ大量発生'],
+      '巨型龙卷风': ['巨型龙卷风', '巨型龍捲風', '龙卷风', '龍捲風', 'giant tornado', 'tornado', '巨大タツマキ'],
+      '泥鲑鱼喷发': ['泥鲑鱼喷发', '泥鮭魚噴發', '泥鱼波', '泥魚波', '泥鲑鱼波', '泥鮭魚波', 'mudmouth eruptions', 'ドロシャケ噴出']
+    }),
+    tides: Object.freeze({
+      '满潮': ['满潮', '滿潮', '涨潮', '漲潮', '高潮', 'high tide', '満潮'],
+      '干潮': ['干潮', '幹潮', '退潮', '低潮', 'low tide'],
+      '普通': ['普通潮', '平潮', '中潮', 'normal tide']
+    })
+  });
+
+  const QUICK_QUERIES = Object.freeze([
+    '我杀怪最多的是哪一场',
+    '个人单场搬蛋纪录',
+    '杀垫肩飞鱼最多的一场',
+    '我在漂浮落难船的胜率是多少',
+    '本期搬蛋前3场',
+    '倒地最少的是哪一场'
+  ]);
+
+  const GRADE_TABLE = [
+    { rank: 0, canonical: '新手', aliases: ['新手', '实习', '實習', 'apprentice', 'かけだし'] },
+    { rank: 1, canonical: '半吊子', aliases: ['半吊子', 'part-timer', 'part timer', 'はんにんまえ'] },
+    { rank: 2, canonical: '独当一面', aliases: ['独当一面', '獨當一面', 'go-getter', 'go getter', 'いちにんまえ'] },
+    { rank: 3, canonical: '熟练', aliases: ['熟练', '熟練', 'overachiever', 'じゅくれん'] },
+    { rank: 4, canonical: '达人', aliases: ['达人', '達人', 'profreshional', 'たつじん'] },
+    { rank: 5, canonical: '达人+1', aliases: ['达人+1', '達人+1', 'profreshional +1', 'profreshional+1', 'たつじん+1'] },
+    { rank: 6, canonical: '达人+2', aliases: ['达人+2', '達人+2', 'profreshional +2', 'profreshional+2', 'たつじん+2'] },
+    { rank: 7, canonical: '达人+3', aliases: ['达人+3', '達人+3', 'profreshional +3', 'profreshional+3', 'たつじん+3'] },
+    { rank: 8, canonical: '传说', aliases: ['传说', '傳說', 'eggsecutive vp', 'evp', 'でんせつ'] }
+  ];
+
+  const GRIZZCO_SHORTHANDS = [
+    { alias: '熊弓', keywords: ['弓'], canonical: '熊先生印章猎鱼弓' },
+    { alias: '熊伞', keywords: ['伞', '傘'], canonical: '熊先生印章防爆伞' },
+    { alias: '熊炮', keywords: ['爆破'], canonical: '熊先生印章爆破枪' },
+    { alias: '熊爆', keywords: ['爆破'], canonical: '熊先生印章爆破枪' },
+    { alias: '熊狙', keywords: ['狙击', '狙擊'], canonical: '熊先生印章狙击枪' },
+    { alias: '熊蓄', keywords: ['狙击', '狙擊'], canonical: '熊先生印章狙击枪' },
+    { alias: '熊桶', keywords: ['泼桶', '潑桶'], canonical: '熊先生印章泼桶' },
+    { alias: '熊泼', keywords: ['泼桶', '潑桶'], canonical: '熊先生印章泼桶' },
+    { alias: '熊刀', keywords: ['刮水刀'], canonical: '熊先生印章刮水刀' },
+    { alias: '熊刮', keywords: ['刮水刀'], canonical: '熊先生印章刮水刀' },
+    { alias: '熊双', keywords: ['机动', '機動'], canonical: '熊先生印章机动枪' },
+    { alias: '熊机动', keywords: ['机动', '機動'], canonical: '熊先生印章机动枪' },
+    { alias: '熊滚', keywords: ['滚筒', '滾筒'], canonical: '熊先生印章滚筒' },
+    { alias: '熊刷', keywords: ['滚筒', '滾筒'], canonical: '熊先生印章滚筒' }
+  ];
+
+  const DUAL_BOSS_TO_EVENT = Object.freeze({
+    '烤架鱼': '烤架鱼进发',
+    '金鲑鱼': '寻找金鲑鱼',
+    '泥鲑鱼': '泥鲑鱼喷发'
+  });
+
+  const TEAMMATE_STOPWORDS = new Set([
+    '我', '你', '他', '她', '们', '的', '了', '在', '是', '有', '哪', '一', '场', '局', '波',
+    '杀', '怪', '蛋', '最', '多', '少', '高', '低', '前', '后', '和', '跟', '与', '同', '给',
+    '胜率', '通过率', '通关率', '过关率', '成功率', '搬蛋', '交蛋', '金蛋', '红蛋', '击杀',
+    '杀怪', '通过', '通关', '失败', '翻车', '纪录', '记录', '本期', '这期', '全部', '所有',
+    '历史', '平均', '场均', '合计', '总共', '一共', '多少', '倒地', '救援', '被救', '救人',
+    '鳞片', '金鳞片', '银鳞片', '铜鳞片', '段位', '分数', '点数', '危险度', '头目', '队友',
+    '排行', '排名', '倒数', '个人', '团队', '全队', '单场', '满潮', '干潮', '普通', '狂潮'
+  ]);
+
+  const normalize = text => String(text ?? '').normalize('NFKC').toLowerCase();
+  const isAsciiWord = text => /^[a-z0-9\s'._+-]+$/.test(text);
+  const isAsciiAlnum = ch => !!ch && /[a-z0-9]/.test(ch);
+
+  function createSpec(raw = '') {
+    return {
+      raw: String(raw ?? '').trim(),
+      scope: 'all',
+      shiftId: null,
+      excludeInvalid: true,
+      filters: { ...DEFAULT_FILTERS },
+      metric: null,
+      operation: null,
+      limit: 5,
+      confidence: 0,
+      matchedTokens: [],
+      tags: []
+    };
+  }
+
+  function cloneMetric(key, boss = null) {
+    const base = METRICS[key];
+    if (!base) return null;
+    const out = { key: base.key, label: base.label, unit: base.unit };
+    if (boss) out.boss = boss;
+    return out;
+  }
+
+  function buildAliasEntries(map, dynamicNames = []) {
+    const seen = new Set();
+    const entries = [];
+    for (const [canonical, list] of Object.entries(map)) {
+      const candidates = [canonical, ...list];
+      for (const alias of candidates) {
+        const key = `${normalize(alias)}\0${canonical}`;
+        if (!alias || seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ alias, norm: normalize(alias), canonical });
+      }
+    }
+    for (const name of dynamicNames) {
+      if (!name || typeof name !== 'string') continue;
+      const trimmed = name.trim();
+      if (!trimmed) continue;
+      const resolved = resolveCanonical(trimmed, map) ?? trimmed;
+      const key = `${normalize(trimmed)}\0${resolved}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({ alias: trimmed, norm: normalize(trimmed), canonical: resolved });
+    }
+    entries.sort((a, b) => b.norm.length - a.norm.length || a.norm.localeCompare(b.norm));
+    return entries;
+  }
+
+  function resolveCanonical(value, map) {
+    if (!value) return null;
+    const target = normalize(value).trim();
+    if (!target) return null;
+    for (const [canonical, list] of Object.entries(map)) {
+      if (normalize(canonical) === target) return canonical;
+      for (const alias of list) {
+        if (normalize(alias) === target) return canonical;
+      }
+    }
+    return null;
+  }
+
+  function matchesEntity(actual, expected, map) {
+    if (!actual || !expected) return false;
+    const aNorm = normalize(actual).trim();
+    const eNorm = normalize(expected).trim();
+    if (!aNorm || !eNorm) return false;
+    if (aNorm === eNorm) return true;
+    const aCanon = resolveCanonical(actual, map);
+    const eCanon = resolveCanonical(expected, map);
+    if (aCanon && eCanon && aCanon === eCanon) return true;
+    if (aCanon && normalize(aCanon) === eNorm) return true;
+    if (eCanon && normalize(eCanon) === aNorm) return true;
+    return false;
+  }
+
+  function findToken(text, tokenNorm) {
+    if (!tokenNorm) return null;
+    const ascii = isAsciiWord(tokenNorm);
+    let from = 0;
+    while (from <= text.length - tokenNorm.length) {
+      const idx = text.indexOf(tokenNorm, from);
+      if (idx < 0) return null;
+      if (!ascii) return { start: idx, end: idx + tokenNorm.length };
+      const before = idx > 0 ? text[idx - 1] : '';
+      const after = idx + tokenNorm.length < text.length ? text[idx + tokenNorm.length] : '';
+      const leftOk = !isAsciiAlnum(tokenNorm[0]) || !isAsciiAlnum(before);
+      const rightOk = !isAsciiAlnum(tokenNorm[tokenNorm.length - 1]) || !isAsciiAlnum(after);
+      if (leftOk && rightOk) return { start: idx, end: idx + tokenNorm.length };
+      from = idx + 1;
+    }
+    return null;
+  }
+
+  function consumeSpan(text, start, end) {
+    return text.slice(0, start) + ' '.repeat(end - start) + text.slice(end);
+  }
+
+  function parseChineseOrArabicNumber(str) {
+    if (str === null || str === undefined) return null;
+    const s = String(str).trim();
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    const digits = { '零': 0, '一': 1, '二': 2, '两': 2, '兩': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    if (s === '十') return 10;
+    if (s.includes('十')) {
+      const [tensStr, onesStr] = s.split('十');
+      const tens = tensStr === '' ? 1 : digits[tensStr];
+      const ones = onesStr === '' ? 0 : digits[onesStr];
+      if (tens === undefined || ones === undefined) return null;
+      return tens * 10 + ones;
+    }
+    if (digits[s] !== undefined) return digits[s];
+    return null;
+  }
+
+  function clampLimit(n, fallback = 5) {
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(1, Math.min(50, Math.round(n)));
+  }
+
+  function getMe(job) {
+    if (!job || !Array.isArray(job.players) || job.players.length === 0) return null;
+    return job.players.find(p => p && p.me) ?? job.players[0] ?? null;
+  }
+
+  function numOrNull(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+
+  function gradeRankOf(job) {
+    if (!job) return null;
+    if (typeof window !== 'undefined' && window.SalmonGradeChart && typeof window.SalmonGradeChart.rankOf === 'function') {
+      const external = window.SalmonGradeChart.rankOf(job);
+      if (Number.isInteger(external) && external >= 0 && external <= 8) return external;
+    }
+    if (Number.isInteger(job.gradeId) && job.gradeId >= 0 && job.gradeId <= 8) return job.gradeId;
+    const name = normalize(job.grade).replace(/\s+/g, '');
+    if (!name) return null;
+    for (const row of GRADE_TABLE) {
+      for (const alias of row.aliases) {
+        if (normalize(alias).replace(/\s+/g, '') === name) return row.rank;
+      }
+    }
+    return null;
+  }
+
+  function gradeRankOfName(gradeName) {
+    if (!gradeName) return null;
+    const name = normalize(gradeName).replace(/\s+/g, '');
+    for (const row of GRADE_TABLE) {
+      for (const alias of row.aliases) {
+        if (normalize(alias).replace(/\s+/g, '') === name) return row.rank;
+      }
+    }
+    return null;
+  }
+
+  function matchesGrade(job, filterGrade) {
+    if (!job || !filterGrade) return false;
+    const jobRank = gradeRankOf(job);
+    const targetRank = gradeRankOfName(filterGrade);
+    if (jobRank !== null && targetRank !== null) return jobRank === targetRank;
+    return normalize(job.grade).replace(/\s+/g, '') === normalize(filterGrade).replace(/\s+/g, '');
+  }
+
+  function matchesWeaponName(actual, expected) {
+    if (!actual || !expected) return false;
+    const a = normalize(actual).trim();
+    const e = normalize(expected).trim();
+    if (!a || !e) return false;
+    if (a === e) return true;
+    return a.includes(e);
+  }
+
+  function extractDynamicEntities(data) {
+    const stages = new Set();
+    const bosses = new Set();
+    const kings = new Set();
+    const weapons = new Set();
+    const specials = new Set();
+    const teammates = new Set();
+    const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
+    for (const job of jobs) {
+      if (!job) continue;
+      if (job.stage?.name && job.stage.name !== '未知') stages.add(job.stage.name);
+      if (Array.isArray(job.bosses)) {
+        for (const b of job.bosses) {
+          if (b?.name && b.name !== '未知') bosses.add(b.name);
+        }
+      }
+      if (job.king?.name && job.king.name !== '未知') kings.add(job.king.name);
+      const me = getMe(job);
+      if (me) {
+        if (Array.isArray(me.weapons)) {
+          for (const w of me.weapons) {
+            if (w?.name && w.name !== '未知') weapons.add(w.name);
+          }
+        }
+        if (me.special?.name && me.special.name !== '未知') specials.add(me.special.name);
+      }
+      if (Array.isArray(job.players)) {
+        for (const p of job.players) {
+          if (p && !p.me && typeof p.name === 'string' && p.name.trim()) {
+            teammates.add(p.name.trim());
+          }
+        }
+      }
+    }
+    const sortDesc = set => [...set].sort((a, b) => normalize(b).length - normalize(a).length || a.localeCompare(b));
+    return {
+      stages: sortDesc(stages),
+      bosses: sortDesc(bosses),
+      kings: sortDesc(kings),
+      weapons: sortDesc(weapons),
+      specials: sortDesc(specials),
+      teammates: sortDesc(teammates)
+    };
+  }
+
+  function hasAnyFilter(filters) {
+    if (!filters) return false;
+    return Object.values(filters).some(v => v !== null && v !== undefined && v !== '');
+  }
+
+  function describeSpec(spec) {
+    const s = spec || DEFAULT_SPEC;
+    const f = s.filters || DEFAULT_FILTERS;
+    const tags = [];
+    tags.push(s.scope === 'current_shift' ? '范围：当前排班' : '范围：全部历史');
+    if (s.excludeInvalid !== false) tags.push('排除掉线与不完整局');
+    if (f.stage) tags.push(`地图：${f.stage}`);
+    if (f.weapon) tags.push(`武器：${f.weapon}`);
+    if (f.special) tags.push(`特殊武器：${f.special}`);
+    if (f.boss) tags.push(`怪物：${f.boss}`);
+    if (f.king) tags.push(f.king === '__ANY__' ? '头目：任意头目战' : `头目：${f.king}`);
+    if (f.kingClear === true) tags.push('头目结果：已击倒');
+    else if (f.kingClear === false) tags.push('头目结果：未击倒');
+    if (f.teammate) tags.push(`队友：${f.teammate}`);
+    if (f.event) tags.push(`事件：${f.event}`);
+    if (f.tide) tags.push(`潮位：${f.tide}`);
+    if (f.failedWave) tags.push(`结果：第 ${f.failedWave} 波失败`);
+    else if (f.outcome === 'clear') tags.push('结果：通过');
+    else if (f.outcome === 'fail') tags.push('结果：未通过');
+    if (f.minHazard !== null && f.minHazard !== undefined && f.maxHazard !== null && f.maxHazard !== undefined) {
+      tags.push(f.minHazard === f.maxHazard ? `危险度：${f.minHazard}%` : `危险度：${f.minHazard}%–${f.maxHazard}%`);
+    } else if (f.minHazard !== null && f.minHazard !== undefined) {
+      tags.push(`危险度 ≥ ${f.minHazard}%`);
+    } else if (f.maxHazard !== null && f.maxHazard !== undefined) {
+      tags.push(`危险度 ≤ ${f.maxHazard}%`);
+    }
+    if (f.grade) tags.push(`段位：${f.grade}`);
+    if (s.metric && s.metric.label) {
+      tags.push(s.metric.boss ? `指标：${s.metric.label}（${s.metric.boss}）` : `指标：${s.metric.label}`);
+    }
+    const opLabels = {
+      max: '方式：最高纪录',
+      min: '方式：最低纪录',
+      top: `方式：Top ${s.limit || 5}`,
+      bottom: `方式：倒数 ${s.limit || 5}`,
+      sum: '方式：合计',
+      avg: '方式：平均值',
+      count: '方式：计数',
+      win_rate: '方式：通过率',
+      list: '方式：对局列表'
+    };
+    if (s.operation && opLabels[s.operation]) tags.push(opLabels[s.operation]);
+    return tags;
+  }
+
+  function quickQueries(data, currentShiftId) {
+    const result = [...QUICK_QUERIES];
+    const jobs = Array.isArray(data?.jobs) ? data.jobs.filter(j => j && !j.interrupted && j.supported !== false) : [];
+    if (!jobs.length) return result;
+
+    const stageCounts = new Map();
+    const bossCounts = new Map();
+    let hasFlyfish = false;
+    for (const job of jobs) {
+      const stageName = job.stage?.name;
+      if (stageName && stageName !== '未知') {
+        stageCounts.set(stageName, (stageCounts.get(stageName) || 0) + 1);
+      }
+      if (Array.isArray(job.bosses)) {
+        for (const b of job.bosses) {
+          if (!b?.name || b.name === '未知') continue;
+          const count = (b.appeared || 0) + (b.me || 0) + (b.team || 0);
+          if (count > 0) {
+            if (matchesEntity(b.name, '垫肩飞鱼', ALIASES.bosses)) hasFlyfish = true;
+            bossCounts.set(b.name, (bossCounts.get(b.name) || 0) + count);
+          }
+        }
+      }
+    }
+
+    if (stageCounts.size > 0) {
+      const topStage = [...stageCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      result[3] = `我在${topStage}的胜率是多少`;
+    }
+    if (!hasFlyfish && bossCounts.size > 0) {
+      const topBoss = [...bossCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      result[2] = `杀${topBoss}最多的一场`;
+    }
+    const shiftId = currentShiftId ?? data?.shifts?.[0]?.id ?? null;
+    if (!shiftId) {
+      result[4] = '搬蛋前3场';
+    }
+    return result;
+  }
+
+  function parseQuery(text, data, currentShiftId) {
+    const spec = createSpec(text);
+    if (!spec.raw) {
+      spec.tags = describeSpec(spec);
+      return spec;
+    }
+
+    const norm = normalize(spec.raw);
+    let remaining = norm;
+    const matched = [];
+    const mark = (start, end, label) => {
+      remaining = consumeSpan(remaining, start, end);
+      if (label) matched.push(label);
+    };
+    const matchRegex = (re, labelFn) => {
+      const m = re.exec(remaining);
+      if (!m) return null;
+      const start = m.index;
+      const end = m.index + m[0].length;
+      mark(start, end, typeof labelFn === 'function' ? labelFn(m) : (labelFn ?? m[0]));
+      return m;
+    };
+
+    const dyn = extractDynamicEntities(data);
+
+    // 1. Scope
+    if (matchRegex(/(?:当前排班|本次排班|本排班|这一期|本期|这期|本轮|current\s*shift)/, m => `scope:${m[0]}`)) {
+      spec.scope = 'current_shift';
+      spec.shiftId = currentShiftId ?? data?.shifts?.[0]?.id ?? null;
+    } else if (matchRegex(/(?:全部历史|全历史|历史记录|历史|全部|所有|all\s*time)/, m => `scope:${m[0]}`)) {
+      spec.scope = 'all';
+    }
+
+    // 2. Explicit prefixed teammates (e.g. "和 小明 打的局", "跟小明一起的胜率")
+    for (const name of dyn.teammates) {
+      const nameNorm = normalize(name);
+      const escaped = nameNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const boundary = isAsciiAlnum(nameNorm[nameNorm.length - 1]) ? '(?![a-z0-9])' : '';
+      const re = new RegExp(`(?:和|跟|与|同|队友)\\s*${escaped}${boundary}`);
+      const m = re.exec(remaining);
+      if (m) {
+        spec.filters.teammate = name;
+        mark(m.index, m.index + m[0].length, `teammate:${name}`);
+        break;
+      }
+    }
+
+    // 3. Hazard thresholds (before bare hazard metric and top-N numbers)
+    if (matchRegex(/(?:满危险度|危险度满|满危|max\s*hazard)/, m => `hazard:${m[0]}`)) {
+      spec.filters.minHazard = 333;
+    } else {
+      let hm;
+      if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:>=|≥|大于等于|不少于|不低于|至少)\s*(\d+(?:\.\d+)?)\s*%?/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(\d+(?:\.\d+)?)\s*%?\s*(?:以上|及以上|或以上|起|\+)/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:以上|及以上|或以上)\s*(?:危险度|危度)/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:<=|≤|小于等于|不超过|不高于|至多)\s*(\d+(?:\.\d+)?)\s*%?/, m => `maxHazard:${m[1]}`))) {
+        spec.filters.maxHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(\d+(?:\.\d+)?)\s*%?\s*(?:以下|及以下|以内)/, m => `maxHazard:${m[1]}`))) {
+        spec.filters.maxHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:以下|及以下|以内)\s*(?:危险度|危度)/, m => `maxHazard:${m[1]}`))) {
+        spec.filters.maxHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%\s*(?:以上|及以上|或以上)/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%\s*(?:以下|及以下|以内)/, m => `maxHazard:${m[1]}`))) {
+        spec.filters.maxHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:=|==|为|是|达到|达)?\s*(\d+(?:\.\d+)?)\s*%?/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:危险度|危度)/, m => `minHazard:${m[1]}`))) {
+        spec.filters.minHazard = parseFloat(hm[1]);
+      }
+    }
+
+    // 4. Failed wave (e.g. "第1波失败", "W2失败", "三波翻车")
+    let fw = matchRegex(/(?:第\s*([123一二三])\s*波|w\s*([123])|wave\s*([123])|([123一二三])\s*波)\s*(?:失败|翻车|灭队|团灭|输了|未通过|阵亡|fail|failed)/, m => `failedWave:${m[0]}`);
+    if (!fw) {
+      fw = matchRegex(/(?:失败|翻车|灭队|团灭|未通过)\s*(?:在|于)?\s*(?:第\s*([123一二三])\s*波|w\s*([123])|wave\s*([123]))/, m => `failedWave:${m[0]}`);
+    }
+    if (fw) {
+      const rawWave = fw[1] || fw[2] || fw[3] || fw[4];
+      const waveNum = parseChineseOrArabicNumber(rawWave);
+      if (waveNum >= 1 && waveNum <= 3) {
+        spec.filters.outcome = 'fail';
+        spec.filters.failedWave = waveNum;
+      }
+    }
+
+    // 5. Dynamic Specials & Weapons (longest first so "三重龙卷风" beats "龙卷风")
+    for (const sp of dyn.specials) {
+      const hit = findToken(remaining, normalize(sp));
+      if (hit) {
+        spec.filters.special = sp;
+        mark(hit.start, hit.end, `special:${sp}`);
+        break;
+      }
+    }
+    for (const wp of dyn.weapons) {
+      const hit = findToken(remaining, normalize(wp));
+      if (hit) {
+        spec.filters.weapon = wp;
+        mark(hit.start, hit.end, `weapon:${wp}`);
+        break;
+      }
+    }
+    if (!spec.filters.weapon) {
+      for (const g of GRIZZCO_SHORTHANDS) {
+        const hit = findToken(remaining, normalize(g.alias));
+        if (hit) {
+          const foundInData = dyn.weapons.find(w =>
+            w.includes('熊先生') && g.keywords.some(kw => w.includes(kw))
+          );
+          spec.filters.weapon = foundInData || g.canonical;
+          mark(hit.start, hit.end, `weapon:${spec.filters.weapon}`);
+          break;
+        }
+      }
+    }
+
+    // 6. Stages (alias + dynamic, longest first)
+    const stageEntries = buildAliasEntries(ALIASES.stages, dyn.stages);
+    for (const entry of stageEntries) {
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        spec.filters.stage = entry.canonical;
+        mark(hit.start, hit.end, `stage:${entry.canonical}`);
+        break;
+      }
+    }
+
+    // 7. Events (explicit event aliases before bosses so "大炮波"/"烤架鱼进发"/"泥鱼波" match event first)
+    const eventEntries = buildAliasEntries(ALIASES.events);
+    for (const entry of eventEntries) {
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        spec.filters.event = entry.canonical;
+        mark(hit.start, hit.end, `event:${entry.canonical}`);
+        break;
+      }
+    }
+
+    // 8. Bosses (alias + dynamic, longest first, with boss vs event disambiguation)
+    const bossEntries = buildAliasEntries(ALIASES.bosses, dyn.bosses);
+    const hasKillVerbInNorm = /(?:击杀|杀怪|杀敌|打倒|击倒|讨伐|消灭|干掉|处理|清怪|清|杀|kill|kills|defeat)/.test(norm);
+    const hasEventCueInNorm = /(?:进发|来袭|喷发|寻找|事件|胜率|通过率|通关率|过关率|成功率|波次|几波|event)/.test(norm);
+    for (const entry of bossEntries) {
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        if (!spec.filters.event && DUAL_BOSS_TO_EVENT[entry.canonical] && !hasKillVerbInNorm && hasEventCueInNorm) {
+          spec.filters.event = DUAL_BOSS_TO_EVENT[entry.canonical];
+          mark(hit.start, hit.end, `event:${spec.filters.event}`);
+        } else {
+          spec.filters.boss = entry.canonical;
+          mark(hit.start, hit.end, `boss:${entry.canonical}`);
+        }
+        break;
+      }
+    }
+
+    // 9. Kings
+    const kingEntries = buildAliasEntries(ALIASES.kings, dyn.kings);
+    for (const entry of kingEntries) {
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        spec.filters.king = entry.canonical;
+        mark(hit.start, hit.end, `king:${entry.canonical}`);
+        break;
+      }
+    }
+    if (!spec.filters.king) {
+      if (matchRegex(/(?:头目鲑鱼|头目战|头目|boss战|ex-?wave|ex\s*wave|ex波|打王|王战|遇到王|打过王)/, m => `king:${m[0]}`)) {
+        spec.filters.king = '__ANY__';
+      }
+    }
+    if (spec.filters.king) {
+      if (matchRegex(/(?:未能击倒|未击倒|没击倒|没打过|没打死|没打赢|讨伐失败|打输|未通过|失败|输了|fail|failed)/, m => `kingClear:false:${m[0]}`)) {
+        spec.filters.kingClear = false;
+      } else if (matchRegex(/(?:讨伐成功|击倒|打倒|打败|打赢|赢了|讨伐|战胜|clear|defeat)/, m => `kingClear:true:${m[0]}`)) {
+        spec.filters.kingClear = true;
+      }
+    }
+
+    // 10. Tides
+    const tideEntries = buildAliasEntries(ALIASES.tides);
+    for (const entry of tideEntries) {
+      if (entry.norm === '普通') continue; // Require explicit "普通潮"/"平潮"/"中潮"/"normal tide"
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        spec.filters.tide = entry.canonical;
+        mark(hit.start, hit.end, `tide:${entry.canonical}`);
+        break;
+      }
+    }
+
+    // 11. Grades
+    const gradeEntries = [];
+    for (const row of GRADE_TABLE) {
+      for (const alias of row.aliases) {
+        gradeEntries.push({ norm: normalize(alias), canonical: row.canonical });
+      }
+    }
+    gradeEntries.sort((a, b) => b.norm.length - a.norm.length);
+    for (const entry of gradeEntries) {
+      const hit = findToken(remaining, entry.norm);
+      if (hit) {
+        spec.filters.grade = entry.canonical;
+        mark(hit.start, hit.end, `grade:${entry.canonical}`);
+        break;
+      }
+    }
+
+    // 12. Unprefixed teammates (length >= 2, non-stopword)
+    if (!spec.filters.teammate) {
+      for (const name of dyn.teammates) {
+        const nameNorm = normalize(name);
+        if (nameNorm.length < 2 || TEAMMATE_STOPWORDS.has(nameNorm)) continue;
+        const hit = findToken(remaining, nameNorm);
+        if (hit) {
+          spec.filters.teammate = name;
+          mark(hit.start, hit.end, `teammate:${name}`);
+          break;
+        }
+      }
+    }
+
+    // 13. Primary operations (win_rate, top, bottom, avg) BEFORE outcome so "胜率"/"通过率" don't set outcome
+    let explicitOp = false;
+    if (matchRegex(/(?:胜率|通过率|通关率|过关率|成功率|win\s*rate|clear\s*rate)/, m => `op:win_rate:${m[0]}`)) {
+      spec.operation = 'win_rate';
+      explicitOp = true;
+    }
+
+    if (!spec.operation) {
+      const bmExplicit = matchRegex(/(?:倒数|bottom|worst|lowest)\s*(?:前|第)?\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:bottom:${m[0]}`);
+      if (bmExplicit) {
+        spec.operation = 'bottom';
+        spec.limit = clampLimit(parseChineseOrArabicNumber(bmExplicit[1]), 5);
+        explicitOp = true;
+      } else {
+        const bmCountRe = /(?:最少|最低|最小|最差|最惨)(?:的)?\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)/;
+        const bmCount = bmCountRe.exec(remaining);
+        const bmNum = bmCount ? parseChineseOrArabicNumber(bmCount[1]) : null;
+        if (bmCount && Number.isFinite(bmNum) && bmNum >= 2) {
+          mark(bmCount.index, bmCount.index + bmCount[0].length, `op:bottom:${bmCount[0]}`);
+          spec.operation = 'bottom';
+          spec.limit = clampLimit(bmNum, 5);
+          explicitOp = true;
+        } else if (matchRegex(/(?:倒数|\bbottom\b)/, m => `op:bottom:${m[0]}`)) {
+          spec.operation = 'bottom';
+          spec.limit = 5;
+          explicitOp = true;
+        }
+      }
+    }
+
+    if (!spec.operation) {
+      const tmExplicit = matchRegex(/(?:前|\btop)\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:top:${m[0]}`);
+      if (tmExplicit) {
+        spec.operation = 'top';
+        spec.limit = clampLimit(parseChineseOrArabicNumber(tmExplicit[1]), 5);
+        explicitOp = true;
+      } else {
+        const tmCountRe = /(?:最多|最高|最大|最好)(?:的)?\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)/;
+        const tmCount = tmCountRe.exec(remaining);
+        const tmNum = tmCount ? parseChineseOrArabicNumber(tmCount[1]) : null;
+        if (tmCount && Number.isFinite(tmNum) && tmNum >= 2) {
+          mark(tmCount.index, tmCount.index + tmCount[0].length, `op:top:${tmCount[0]}`);
+          spec.operation = 'top';
+          spec.limit = clampLimit(tmNum, 5);
+          explicitOp = true;
+        } else if (matchRegex(/(?:排行榜|排行|排名|榜单|\bleaderboard\b|\branking\b)/, m => `op:top:${m[0]}`)) {
+          spec.operation = 'top';
+          spec.limit = 5;
+          explicitOp = true;
+        }
+      }
+    }
+
+    if (!spec.operation) {
+      if (matchRegex(/(?:每场平均|场均|平均|均值|average|avg|mean)/, m => `op:avg:${m[0]}`)) {
+        spec.operation = 'avg';
+        explicitOp = true;
+      }
+    }
+
+    // Detect secondary operation cues (before consuming metrics/outcomes)
+    const hasMaxCue = /(?:最多|最高|最大|纪录|记录|最好|峰值|之最|最高值|最好成绩|\bmax\b|\bmaximum\b|\bhighest\b|\bmost\b|\brecord\b|\bbest\b)/.test(remaining);
+    const hasMinCue = /(?:最少|最低|最小|最差|最惨|最低值|\bmin\b|\bminimum\b|\blowest\b|\bleast\b|\bfewest\b)/.test(remaining);
+    const hasSumCue = /(?:合计|总计|总共|一共|累计|总数|总和|共搬|共杀|共获|共得|\bsum\b|\btotal\b)/.test(remaining);
+    const hasStrictMatchCountCue = /(?:多少场|几场|几局|多少局|打了几|打了多少|场数|局数|场次数量|场次数|遇到.{0,8}(?:几次|多少次)|\bcount\b|how\s+many\s+(?:games|matches|shifts))/.test(remaining);
+    const hasAnyCountCue = hasStrictMatchCountCue || /(?:几次|多少次|次数)/.test(remaining);
+    const hasHowMuchCue = /(?:多少|几(?:颗|只|片|次|波|点))/.test(remaining);
+
+    // 14. Subject (team vs personal)
+    const isTeam = /(?:团队|全队|队伍|全员|\bteam\b)/.test(remaining);
+
+    // 15. Metrics (check before outcome so "通过波次" doesn't trigger outcome='clear')
+    const setMetric = (key, boss = null) => {
+      spec.metric = cloneMetric(key, boss);
+    };
+
+    if (spec.operation !== 'win_rate') {
+      if (matchRegex(/(?:金鳞片|金鳞|gold\s*scales?)/, m => `metric:scales.gold:${m[0]}`)) {
+        setMetric('scales.gold');
+      } else if (matchRegex(/(?:银鳞片|银鳞|silver\s*scales?)/, m => `metric:scales.silver:${m[0]}`)) {
+        setMetric('scales.silver');
+      } else if (matchRegex(/(?:铜鳞片|铜鳞|bronze\s*scales?)/, m => `metric:scales.bronze:${m[0]}`)) {
+        setMetric('scales.bronze');
+      } else if (matchRegex(/(?:总鳞片|鳞片|鳞|\bscales?\b)/, m => `metric:scales.total:${m[0]}`)) {
+        setMetric('scales.total');
+      } else if (matchRegex(/(?:打工点数|报酬点数|点数|job\s*points?|jobpoint)/, m => `metric:jobPoint:${m[0]}`)) {
+        setMetric('jobPoint');
+      } else if (matchRegex(/(?:通过波次|通过几波|平均波次|场均波次|波次|波数|过几波|passed\s*waves?)/, m => `metric:passedWaves:${m[0]}`)) {
+        setMetric('passedWaves');
+      } else if (matchRegex(/(?:被救援|被救|倒地|阵亡|死亡|死得|死了|死最少|死最多|变泳圈|泳圈|\brescued\b|\bdeaths?\b)/, m => `metric:me.deaths:${m[0]}`)) {
+        setMetric('me.deaths');
+      } else if (matchRegex(/(?:救队友|救人|救援|救起|拉人|\brescues?\b)/, m => `metric:me.rescues:${m[0]}`)) {
+        setMetric('me.rescues');
+      } else if (matchRegex(/(?:协助搬蛋|协助交蛋|协助金蛋|协助蛋|协助|助攻|传蛋|\bassist\b)/, m => `metric:me.assist:${m[0]}`)) {
+        setMetric('me.assist');
+      } else if (matchRegex(/(?:红蛋|普通鲑鱼卵|普通蛋|power\s*eggs?|\bpower\b)/, m => `metric:power:${m[0]}`)) {
+        setMetric(isTeam ? 'team.power' : 'me.power');
+      } else if (matchRegex(/(?:搬蛋|交蛋|金蛋|金鲑鱼卵|搬了多少蛋|搬多少蛋|golden\s*eggs?|\beggs?\b)/, m => `metric:eggs:${m[0]}`)) {
+        setMetric(isTeam ? 'team.eggs' : 'me.eggs');
+      } else if (matchRegex(/(?:危险度|危度|\bdanger\b|\bhazard\b)/, m => `metric:hazard:${m[0]}`)) {
+        setMetric('hazard');
+      } else if (matchRegex(/(?:段位分数|段位分|最高段位|最低段位|段位最高|段位最低|打工分数|结束分数|分数|最高分|最低分|grade\s*points?|grade\s*score)/, m => `metric:gradePoint:${m[0]}`)) {
+        setMetric('gradePoint');
+      } else if (!spec.filters.grade && !hasStrictMatchCountCue && matchRegex(/(?:段位)/, m => `metric:gradePoint:${m[0]}`)) {
+        setMetric('gradePoint');
+      } else if (spec.filters.boss) {
+        if (matchRegex(/(?:出现数量|出现|刷出|刷新|刷了|刷最多|出最多|\bpop\b|\bappeared\b)/, m => `metric:boss.appeared:${m[0]}`)) {
+          setMetric('boss.appeared', spec.filters.boss);
+        } else if (matchRegex(/(?:杀怪|击杀|杀敌|打怪|清怪|击倒|打倒|讨伐|消灭|干掉|处理|杀|\bkills?\b|\bdefeat\b)/, m => `metric:boss.kill:${m[0]}`)) {
+          setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
+        } else if (!hasAnyCountCue && !/(?:的局|的场|场次|列表|哪些场|哪些局)/.test(remaining)) {
+          setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
+        }
+      } else if (matchRegex(/(?:杀巨大鲑鱼|巨大鲑鱼击杀|杀boss|打boss|杀怪|击杀|杀敌|打怪|清怪|杀了|\bkills?\b)/, m => `metric:kills:${m[0]}`)) {
+        setMetric(isTeam ? 'team.kills' : 'me.kills');
+      }
+    }
+
+    // 16. Outcome (if not win_rate and not already set by failedWave)
+    if (spec.operation !== 'win_rate' && !spec.filters.outcome) {
+      if (matchRegex(/(?:未通过|没通过|没过|失败|翻车|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
+        spec.filters.outcome = 'fail';
+      } else if (matchRegex(/(?:通过|通关|过关|胜利|赢了|全过|\bclear\b|\bcleared\b|\bwin\b|\bwon\b)/, m => `outcome:clear:${m[0]}`)) {
+        spec.filters.outcome = 'clear';
+      }
+    }
+
+    // 17. Finalize operation
+    const metricMeta = spec.metric ? METRICS[spec.metric.key] : null;
+    const isSummable = !!metricMeta?.summable;
+
+    if (!spec.operation) {
+      if (hasMaxCue) {
+        spec.operation = 'max';
+        explicitOp = true;
+        matched.push('op:max');
+      } else if (hasMinCue) {
+        spec.operation = 'min';
+        explicitOp = true;
+        matched.push('op:min');
+      } else if (hasStrictMatchCountCue) {
+        spec.operation = 'count';
+        explicitOp = true;
+        matched.push('op:count');
+        if (spec.metric && spec.metric.boss) spec.metric = null;
+      } else if (hasSumCue && spec.metric && isSummable) {
+        spec.operation = 'sum';
+        explicitOp = true;
+        matched.push('op:sum');
+      } else if (hasAnyCountCue && (!spec.metric || !isSummable || spec.metric.boss)) {
+        spec.operation = 'count';
+        explicitOp = true;
+        matched.push('op:count');
+        if (spec.metric && spec.metric.boss) spec.metric = null;
+      } else if (hasSumCue) {
+        spec.operation = 'count';
+        explicitOp = true;
+        matched.push('op:count');
+      } else if (spec.metric) {
+        if (hasHowMuchCue && isSummable) {
+          spec.operation = 'sum';
+          explicitOp = true;
+          matched.push('op:sum');
+        } else {
+          spec.operation = 'max';
+          matched.push('op:default_max');
+        }
+      } else if (hasAnyFilter(spec.filters)) {
+        spec.operation = 'list';
+        spec.limit = 10;
+        matched.push('op:default_list');
+      } else if (spec.scope === 'current_shift' && /(?:场次|对局|记录|列表|局|场)/.test(norm)) {
+        spec.operation = 'list';
+        spec.limit = 10;
+        matched.push('op:default_list');
+      }
+    }
+
+    // 18. Validate metric-requiring operations
+    const metricOps = new Set(['max', 'min', 'top', 'bottom', 'sum', 'avg']);
+    if (spec.operation && metricOps.has(spec.operation) && !spec.metric) {
+      if (spec.filters.boss) {
+        setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
+      } else if (spec.operation === 'max' && /记录/.test(norm) && hasAnyFilter(spec.filters)) {
+        spec.operation = 'list';
+        spec.limit = 10;
+      } else {
+        spec.operation = null;
+        explicitOp = false;
+      }
+    }
+
+    // 19. Confidence score
+    const filterCount = Object.values(spec.filters).filter(v => v !== null && v !== undefined && v !== '').length;
+    if (!spec.operation) {
+      spec.confidence = 0;
+    } else if (spec.operation === 'win_rate' || spec.operation === 'count') {
+      spec.confidence = Number(Math.min(0.98, 0.85 + Math.min(0.13, filterCount * 0.05)).toFixed(2));
+    } else if (spec.operation === 'list') {
+      spec.confidence = Number(Math.min(0.92, 0.72 + Math.min(0.2, filterCount * 0.08)).toFixed(2));
+    } else if (explicitOp && spec.metric) {
+      spec.confidence = Number(Math.min(0.99, 0.9 + Math.min(0.09, filterCount * 0.03)).toFixed(2));
+    } else if (spec.metric) {
+      spec.confidence = Number(Math.min(0.85, 0.75 + Math.min(0.1, filterCount * 0.04)).toFixed(2));
+    } else {
+      spec.confidence = 0;
+      spec.operation = null;
+    }
+
+    spec.matchedTokens = matched;
+    spec.tags = describeSpec(spec);
+    return spec;
+  }
+
+  function normalizeSpecForExecution(spec) {
+    if (!spec || typeof spec !== 'object') return createSpec('');
+    const merged = {
+      ...createSpec(spec.raw || ''),
+      ...spec,
+      filters: { ...DEFAULT_FILTERS, ...(spec.filters || {}) }
+    };
+    if (merged.metric && merged.metric.key && METRICS[merged.metric.key]) {
+      const base = METRICS[merged.metric.key];
+      merged.metric = {
+        key: base.key,
+        label: merged.metric.label || base.label,
+        unit: merged.metric.unit !== undefined ? merged.metric.unit : base.unit,
+        ...(merged.metric.boss ? { boss: merged.metric.boss } : {})
+      };
+    }
+    if (merged.operation && (spec.confidence === undefined || spec.confidence === null)) {
+      merged.confidence = 1;
+    }
+    merged.tags = describeSpec(merged);
+    return merged;
+  }
+
+  function compareJobsNewestFirst(a, b) {
+    const ta = Date.parse(a?.time ?? '');
+    const tb = Date.parse(b?.time ?? '');
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta;
+    const sa = String(a?.time ?? '');
+    const sb = String(b?.time ?? '');
+    if (sa !== sb) return sb.localeCompare(sa);
+    const ia = Number.isFinite(a?.index) ? a.index : -1;
+    const ib = Number.isFinite(b?.index) ? b.index : -1;
+    if (ia !== ib) return ib - ia;
+    return String(b?.id ?? '').localeCompare(String(a?.id ?? ''));
+  }
+
+  function matchesFilters(job, filters) {
+    if (!job || !filters) return true;
+
+    if (filters.stage) {
+      if (!matchesEntity(job.stage?.name, filters.stage, ALIASES.stages)) return false;
+    }
+    if (filters.weapon) {
+      const me = getMe(job);
+      const weapons = Array.isArray(me?.weapons) ? me.weapons : [];
+      if (!weapons.some(w => matchesWeaponName(w?.name, filters.weapon))) return false;
+    }
+    if (filters.special) {
+      const me = getMe(job);
+      if (!me?.special || !matchesWeaponName(me.special.name, filters.special)) return false;
+    }
+    if (filters.boss) {
+      const bosses = Array.isArray(job.bosses) ? job.bosses : [];
+      const found = bosses.some(b =>
+        b && matchesEntity(b.name, filters.boss, ALIASES.bosses) &&
+        ((b.appeared || 0) > 0 || (b.me || 0) > 0 || (b.team || 0) > 0)
+      );
+      if (!found) return false;
+    }
+    if (filters.king) {
+      if (!job.king) return false;
+      if (filters.king !== '__ANY__' && !matchesEntity(job.king.name, filters.king, ALIASES.kings)) {
+        return false;
+      }
+    }
+    if (filters.kingClear !== null && filters.kingClear !== undefined) {
+      if (!job.king || Boolean(job.king.clear) !== filters.kingClear) return false;
+    }
+    if (filters.teammate) {
+      const players = Array.isArray(job.players) ? job.players.filter(p => p && !p.me) : [];
+      const target = normalize(filters.teammate).trim();
+      const exact = players.some(p => normalize(p.name).trim() === target);
+      const partial = exact || players.some(p => normalize(p.name).includes(target));
+      if (!partial) return false;
+    }
+    if (filters.event) {
+      const waves = Array.isArray(job.waves) ? job.waves : [];
+      if (!waves.some(w => w && matchesEntity(w.event, filters.event, ALIASES.events))) return false;
+    }
+    if (filters.tide) {
+      const waves = Array.isArray(job.waves) ? job.waves : [];
+      if (!waves.some(w => w && matchesEntity(w.tide, filters.tide, ALIASES.tides))) return false;
+    }
+    if (filters.outcome === 'clear' && job.clear !== true) return false;
+    if (filters.outcome === 'fail' && job.clear !== false) return false;
+    if (filters.failedWave !== null && filters.failedWave !== undefined) {
+      if (job.clear !== false || job.failedWave !== filters.failedWave) return false;
+    }
+    if (filters.minHazard !== null && filters.minHazard !== undefined) {
+      if (!Number.isFinite(job.hazard) || job.hazard < filters.minHazard) return false;
+    }
+    if (filters.maxHazard !== null && filters.maxHazard !== undefined) {
+      if (!Number.isFinite(job.hazard) || job.hazard > filters.maxHazard) return false;
+    }
+    if (filters.grade) {
+      if (!matchesGrade(job, filters.grade)) return false;
+    }
+    return true;
+  }
+
+  function passedWavesOf(job) {
+    if (!job) return null;
+    if (job.clear === true) return 3;
+    if (job.clear === false) {
+      const fw = Number.isInteger(job.failedWave) && job.failedWave >= 1 ? job.failedWave : 1;
+      return Math.max(0, Math.min(3, fw - 1));
+    }
+    return null;
+  }
+
+  function metricValue(job, metric) {
+    if (!job || !metric || !metric.key) return null;
+    const me = getMe(job);
+    switch (metric.key) {
+      case 'me.kills': return numOrNull(me?.kills);
+      case 'me.eggs': return numOrNull(me?.eggs);
+      case 'me.assist': return numOrNull(me?.assist);
+      case 'me.power': return numOrNull(me?.power);
+      case 'me.rescues': return numOrNull(me?.rescues);
+      case 'me.deaths': return numOrNull(me?.deaths);
+      case 'team.eggs': return numOrNull(job.eggs);
+      case 'team.kills': return numOrNull(job.kills);
+      case 'team.power': return numOrNull(job.power);
+      case 'boss.me':
+      case 'boss.team':
+      case 'boss.appeared': {
+        if (!Array.isArray(job.bosses) || !metric.boss) return null;
+        const field = metric.key.split('.')[1];
+        const entry = job.bosses.find(b => b && matchesEntity(b.name, metric.boss, ALIASES.bosses));
+        if (!entry) return null;
+        return numOrNull(entry[field]);
+      }
+      case 'hazard': return numOrNull(job.hazard);
+      case 'gradePoint': {
+        const score = numOrNull(job.gradePoint);
+        if (score === null || score < 0) return null;
+        const rank = gradeRankOf(job);
+        if (rank !== null) return rank * 10000 + score;
+        return score;
+      }
+      case 'passedWaves': return passedWavesOf(job);
+      case 'jobPoint': return numOrNull(job.jobPoint);
+      case 'scales.gold': return job.scales ? numOrNull(job.scales.gold) : null;
+      case 'scales.silver': return job.scales ? numOrNull(job.scales.silver) : null;
+      case 'scales.bronze': return job.scales ? numOrNull(job.scales.bronze) : null;
+      case 'scales.total': {
+        if (!job.scales) return null;
+        const g = numOrNull(job.scales.gold);
+        const s = numOrNull(job.scales.silver);
+        const b = numOrNull(job.scales.bronze);
+        if (g === null || s === null || b === null) return null;
+        return g + s + b;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function formatNumber(n, maxDecimals = 1) {
+    if (!Number.isFinite(n)) return '—';
+    if (Number.isInteger(n)) return String(n);
+    return String(Number(n.toFixed(maxDecimals)));
+  }
+
+  function formatValue(value, metric, job = null) {
+    if (metric?.key === 'gradePoint') {
+      if (job && Number.isFinite(job.gradePoint)) {
+        return job.grade && job.grade !== '—' ? `${job.grade} ${job.gradePoint}` : String(job.gradePoint);
+      }
+      return formatNumber(value, 1);
+    }
+    const numStr = formatNumber(value, 1);
+    const unit = metric?.unit ?? '';
+    if (!unit) return numStr;
+    if (unit === '%') return `${numStr}%`;
+    return `${numStr} ${unit}`;
+  }
+
+  function metricFullLabel(metric) {
+    if (!metric) return '';
+    return metric.boss ? `${metric.label}（${metric.boss}）` : metric.label;
+  }
+
+  function executeQuery(rawSpec, data) {
+    const spec = normalizeSpecForExecution(rawSpec);
+    const tags = spec.tags;
+
+    if (!data || !Array.isArray(data.jobs) || data.jobs.length === 0) {
+      return {
+        ok: false,
+        status: 'no_data',
+        kind: 'empty',
+        spec,
+        totalCandidateJobs: 0,
+        excludedCount: 0,
+        matchedCount: 0,
+        items: [],
+        tieCount: 0,
+        summary: null,
+        tags,
+        message: '暂无可查询的打工数据。'
+      };
+    }
+
+    const scopedJobs = spec.scope === 'current_shift'
+      ? data.jobs.filter(job => job && spec.shiftId !== null && job.shift === spec.shiftId)
+      : data.jobs.filter(Boolean);
+
+    const totalCandidateJobs = scopedJobs.length;
+    let excludedCount = 0;
+    const validJobs = [];
+    for (const job of scopedJobs) {
+      if (spec.excludeInvalid !== false && (job.interrupted === true || job.supported === false)) {
+        excludedCount++;
+        continue;
+      }
+      validJobs.push(job);
+    }
+
+    if (!spec.operation || spec.confidence <= 0) {
+      return {
+        ok: false,
+        status: 'unrecognized',
+        kind: 'empty',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: 0,
+        items: [],
+        tieCount: 0,
+        summary: null,
+        tags,
+        message: '暂时无法理解这个问题。可以试试问“我杀怪最多的是哪一场”、“杀垫肩飞鱼最多的一场”、“我在漂浮落难船的胜率是多少”或“本期搬蛋前3场”。'
+      };
+    }
+
+    const matched = validJobs.filter(job => matchesFilters(job, spec.filters));
+    if (matched.length === 0) {
+      return {
+        ok: true,
+        status: 'no_matches',
+        kind: 'empty',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: 0,
+        items: [],
+        tieCount: 0,
+        summary: null,
+        tags,
+        message: '未找到符合条件的有效对局。'
+      };
+    }
+
+    const newestMatched = [...matched].sort(compareJobsNewestFirst);
+
+    // LIST
+    if (spec.operation === 'list') {
+      const limit = clampLimit(spec.limit, 10);
+      const sliced = newestMatched.slice(0, limit);
+      const items = sliced.map((job, idx) => ({
+        rank: idx + 1,
+        job,
+        value: null,
+        displayValue: job.clear ? '通过' : (job.failedWave ? `W${job.failedWave} 失败` : '失败'),
+        tied: false
+      }));
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'list',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: matched.length,
+        items,
+        tieCount: 0,
+        summary: {
+          operation: 'list',
+          label: '符合条件的对局',
+          value: matched.length,
+          displayValue: `${matched.length} 场`,
+          shownCount: items.length
+        },
+        tags,
+        message: `共找到 ${matched.length} 场符合条件的有效对局${matched.length > items.length ? `，以下展示最新 ${items.length} 场` : ''}。`
+      };
+    }
+
+    // WIN_RATE
+    if (spec.operation === 'win_rate') {
+      const clears = matched.filter(j => j.clear === true).length;
+      const fails = matched.length - clears;
+      const rate = (clears / matched.length) * 100;
+      const waveVals = matched.map(passedWavesOf).filter(v => v !== null);
+      const avgWaves = waveVals.length ? waveVals.reduce((a, b) => a + b, 0) / waveVals.length : 0;
+      const recentJobs = newestMatched.slice(0, 5);
+      const displayValue = `${formatNumber(rate, 1)}%`;
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'aggregate',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: matched.length,
+        items: [],
+        tieCount: 0,
+        recentJobs,
+        summary: {
+          operation: 'win_rate',
+          label: '通过率',
+          value: rate,
+          rate,
+          displayValue,
+          clears,
+          fails,
+          total: matched.length,
+          sampleCount: matched.length,
+          unit: '%',
+          avgWaves,
+          avgWavesDisplay: `${formatNumber(avgWaves, 2)} 波`,
+          recentJobs
+        },
+        tags,
+        message: `共 ${matched.length} 场有效对局，通过 ${clears} 场、未通过 ${fails} 场，通过率 ${displayValue}，场均通过 ${formatNumber(avgWaves, 2)} 波。`
+      };
+    }
+
+    // COUNT
+    if (spec.operation === 'count') {
+      const clears = matched.filter(j => j.clear === true).length;
+      const fails = matched.length - clears;
+      const rate = (clears / matched.length) * 100;
+      const recentJobs = newestMatched.slice(0, 5);
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'aggregate',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: matched.length,
+        items: [],
+        tieCount: 0,
+        recentJobs,
+        summary: {
+          operation: 'count',
+          label: '对局数',
+          value: matched.length,
+          displayValue: `${matched.length} 场`,
+          clears,
+          fails,
+          total: matched.length,
+          sampleCount: matched.length,
+          unit: '场',
+          rate,
+          recentJobs
+        },
+        tags,
+        message: `共找到 ${matched.length} 场符合条件的有效对局（通过 ${clears} 场，未通过 ${fails} 场）。`
+      };
+    }
+
+    // Metric-based operations: max, min, top, bottom, sum, avg
+    const scored = [];
+    for (const job of matched) {
+      const value = metricValue(job, spec.metric);
+      if (value !== null) {
+        scored.push({ job, value });
+      }
+    }
+
+    if (scored.length === 0) {
+      return {
+        ok: true,
+        status: 'no_matches',
+        kind: 'empty',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: 0,
+        items: [],
+        tieCount: 0,
+        summary: null,
+        tags,
+        message: '未找到包含该指标有效数据的对局。'
+      };
+    }
+
+    // MAX / MIN
+    if (spec.operation === 'max' || spec.operation === 'min') {
+      const isMax = spec.operation === 'max';
+      let extreme = scored[0].value;
+      for (const entry of scored) {
+        if (isMax ? entry.value > extreme : entry.value < extreme) {
+          extreme = entry.value;
+        }
+      }
+      const winners = scored
+        .filter(entry => entry.value === extreme)
+        .sort((a, b) => compareJobsNewestFirst(a.job, b.job));
+      const tied = winners.length > 1;
+      const items = winners.map(entry => ({
+        rank: 1,
+        job: entry.job,
+        value: entry.value,
+        displayValue: formatValue(entry.value, spec.metric, entry.job),
+        tied
+      }));
+      const mLabel = metricFullLabel(spec.metric);
+      const topDisplay = items[0].displayValue;
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'ranking',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: scored.length,
+        items,
+        tieCount: items.length,
+        summary: {
+          operation: spec.operation,
+          label: `${mLabel}${isMax ? '最高' : '最低'}`,
+          metric: spec.metric,
+          value: extreme,
+          displayValue: topDisplay,
+          count: scored.length,
+          tieCount: items.length
+        },
+        tags,
+        message: `${mLabel}${isMax ? '最高' : '最低'}纪录为 ${topDisplay}${tied ? `（共 ${items.length} 场并列）` : ''}。`
+      };
+    }
+
+    // TOP / BOTTOM
+    if (spec.operation === 'top' || spec.operation === 'bottom') {
+      const isTop = spec.operation === 'top';
+      const limit = clampLimit(spec.limit, 5);
+      const sorted = [...scored].sort((a, b) => {
+        if (a.value !== b.value) return isTop ? b.value - a.value : a.value - b.value;
+        return compareJobsNewestFirst(a.job, b.job);
+      });
+
+      const ranked = [];
+      let prevValue = null;
+      let prevRank = 0;
+      for (let i = 0; i < sorted.length; i++) {
+        const entry = sorted[i];
+        const rank = (i > 0 && entry.value === prevValue) ? prevRank : (i + 1);
+        prevValue = entry.value;
+        prevRank = rank;
+        ranked.push({ rank, job: entry.job, value: entry.value });
+      }
+
+      const cutoffIndex = Math.min(limit, ranked.length) - 1;
+      const cutoffValue = ranked[cutoffIndex].value;
+      const selected = [];
+      for (let i = 0; i < ranked.length; i++) {
+        if (i < limit || ranked[i].value === cutoffValue) {
+          selected.push(ranked[i]);
+        } else {
+          break;
+        }
+      }
+
+      const valueCounts = new Map();
+      for (const item of selected) {
+        valueCounts.set(item.value, (valueCounts.get(item.value) || 0) + 1);
+      }
+
+      const items = selected.map(item => ({
+        rank: item.rank,
+        job: item.job,
+        value: item.value,
+        displayValue: formatValue(item.value, spec.metric, item.job),
+        tied: valueCounts.get(item.value) > 1
+      }));
+      const tieCount = items.filter(it => it.tied).length;
+      const mLabel = metricFullLabel(spec.metric);
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'ranking',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: scored.length,
+        items,
+        tieCount,
+        summary: {
+          operation: spec.operation,
+          label: `${mLabel}${isTop ? '前' : '倒数'} ${limit} 场`,
+          metric: spec.metric,
+          value: items[0].value,
+          displayValue: items[0].displayValue,
+          count: scored.length,
+          shownCount: items.length,
+          tieCount
+        },
+        tags,
+        message: `按${mLabel}${isTop ? '从高到低' : '从低到高'}列出前 ${items.length} 场（共 ${scored.length} 场有效对局）${items.length > limit ? '，含边界并列场次' : ''}。`
+      };
+    }
+
+    // SUM / AVG
+    if (spec.operation === 'sum' || spec.operation === 'avg') {
+      const isGrade = spec.metric.key === 'gradePoint';
+      const sortedDesc = [...scored].sort((a, b) => {
+        if (a.value !== b.value) return b.value - a.value;
+        return compareJobsNewestFirst(a.job, b.job);
+      });
+      const maxEntry = sortedDesc[0];
+      const minEntry = sortedDesc[sortedDesc.length - 1];
+      const calcVals = scored.map(e => (isGrade ? e.job.gradePoint : e.value));
+      const sum = calcVals.reduce((acc, v) => acc + v, 0);
+      const avg = sum / calcVals.length;
+      const recentJobs = scored.map(e => e.job).sort(compareJobsNewestFirst).slice(0, 5);
+      const isSum = spec.operation === 'sum';
+      const mainVal = isSum ? sum : avg;
+      const displayValue = isSum
+        ? formatValue(sum, spec.metric)
+        : (spec.metric.key === 'gradePoint'
+          ? `${formatNumber(avg, 1)} 分`
+          : formatValue(Number(avg.toFixed(2)), spec.metric));
+      const mLabel = metricFullLabel(spec.metric);
+      return {
+        ok: true,
+        status: 'ok',
+        kind: 'aggregate',
+        spec,
+        totalCandidateJobs,
+        excludedCount,
+        matchedCount: scored.length,
+        items: [],
+        tieCount: 0,
+        recentJobs,
+        summary: {
+          operation: spec.operation,
+          label: isSum ? `${mLabel}合计` : `场均${mLabel}`,
+          metric: spec.metric,
+          value: mainVal,
+          displayValue,
+          count: scored.length,
+          sampleCount: scored.length,
+          unit: spec.metric.unit || '',
+          sum,
+          avg,
+          min: isGrade ? minEntry.job.gradePoint : minEntry.value,
+          max: isGrade ? maxEntry.job.gradePoint : maxEntry.value,
+          minDisplay: formatValue(minEntry.value, spec.metric, minEntry.job),
+          maxDisplay: formatValue(maxEntry.value, spec.metric, maxEntry.job),
+          bestJob: maxEntry.job,
+          bestValue: maxEntry.value,
+          bestDisplayValue: formatValue(maxEntry.value, spec.metric, maxEntry.job),
+          recentJobs
+        },
+        tags,
+        message: isSum
+          ? `共 ${scored.length} 场有效对局，${mLabel}合计 ${displayValue}，场均 ${formatValue(Number(avg.toFixed(1)), spec.metric)}。`
+          : `共 ${scored.length} 场有效对局，场均${mLabel} ${displayValue}（最高 ${formatValue(maxEntry.value, spec.metric, maxEntry.job)}）。`
+      };
+    }
+
+    return {
+      ok: false,
+      status: 'unrecognized',
+      kind: 'empty',
+      spec,
+      totalCandidateJobs,
+      excludedCount,
+      matchedCount: 0,
+      items: [],
+      tieCount: 0,
+      summary: null,
+      tags,
+      message: '暂不支持该查询方式。'
+    };
+  }
+
+  function search(text, data, currentShiftId) {
+    const spec = parseQuery(text, data, currentShiftId);
+    return executeQuery(spec, data);
+  }
+
+  return {
+    DEFAULT_SPEC,
+    METRICS,
+    ALIASES,
+    QUICK_QUERIES,
+    quickQueries,
+    describeSpec,
+    parseQuery,
+    executeQuery,
+    search
+  };
+})();

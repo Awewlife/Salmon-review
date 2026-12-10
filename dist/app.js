@@ -129,3 +129,4 @@ window.replaceData=data=>{
   window.SalmonCareer?.reload({historyChanged:changed});
 };
 window.hasLoadedData=()=>hasData;
+window.currentShiftId=()=>shiftId;
