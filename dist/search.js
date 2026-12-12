@@ -110,15 +110,22 @@ window.SalmonSearch = (() => {
       + `<li><strong>特定怪物</strong> <span>杀垫肩飞鱼最多、击倒铁球鱼前 5</span></li>`
       + `<li><strong>地图胜率</strong> <span>漂浮落难船胜率、新卷堡失败场次</span></li>`
       + `<li><strong>武器 / 队友</strong> <span>用滚筒的场次、和指定队友一起打的胜率</span></li>`
+      + `<li><strong>队友对比</strong> <span>输入 @ 选择队友，试试「@昵称的场均搬蛋」或「我和@昵称谁救人更多」。</span></li>`
       + `<li><strong>特殊波次</strong> <span>烤架鱼、满潮狂潮、头目战记录</span></li>`
       + `<li><strong>当前排班</strong> <span>本期平均分、本期搬蛋最多、当前排班胜率</span></li>`
       + `</ul>`
       + `</div>`;
   }
 
-  function renderTags(tags) {
+  function identity(player) {
+    return `<bdi class="search-identity" translate="no">${esc(player.name)}<small>#${esc(player.tag)}</small></bdi>`;
+  }
+
+  function renderTags(tags, player) {
     if (!Array.isArray(tags) || !tags.length) return '';
-    return `<div class="search-tags" aria-label="已解析查询条件">${tags.map(tag => `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`;
+    return `<div class="search-tags" aria-label="已解析查询条件">${tags.map(tag =>
+      player && tag.startsWith('队友：') ? `<span class="search-tag is-teammate"><span>队友</span>${identity(player)}</span>`
+        : `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`;
   }
 
   function renderHeadline(result) {
@@ -137,6 +144,7 @@ window.SalmonSearch = (() => {
   function renderAggregate(result) {
     const summary = result.summary;
     if (!summary) return '';
+    const target = result.spec?.subject === 'teammate' ? result.spec.player : null;
     const metaPills = [];
     if (Number.isFinite(summary.sampleCount)) {
       metaPills.push(`<span>统计 ${esc(summary.sampleCount)} 场</span>`);
@@ -183,9 +191,10 @@ window.SalmonSearch = (() => {
       html += `<div class="search-subblock">`
         + `<div class="search-subblock-title">相关对局（点击跳转）</div>`
         + `<div class="search-result-list search-recent-list">${summary.recentJobs.map(job => {
-          const me = job.players?.find(p => p.me) ?? job.players?.[0];
-          const metricText = me && Number.isFinite(me.eggs) && Number.isFinite(me.kills)
-            ? `搬蛋 ${me.eggs} · 击杀 ${me.kills}`
+          const person = target ? job.players?.find(p => p.key === target.key)
+            : job.players?.find(p => p.me) ?? job.players?.[0];
+          const metricText = person && Number.isFinite(person.eggs) && Number.isFinite(person.kills)
+            ? `搬蛋 ${person.eggs} · 击杀 ${person.kills}`
             : (Number.isFinite(job.eggs) ? `团队 ${job.eggs} 蛋` : '');
           return renderJobCard(job, { displayValue: metricText, compact: true });
         }).join('')}</div>`
@@ -230,9 +239,45 @@ window.SalmonSearch = (() => {
       + `</div>`;
   }
 
+  function renderTeammates(result) {
+    const choosing = result.status === 'ambiguous_teammate';
+    const rows = choosing ? result.spec.choices.map(player => ({player, count:player.count})) : result.items;
+    const action = result.spec.scope === 'current_shift' ? '对比本期表现' : '对比全部同场表现';
+    return `<div class="search-result-list">${rows.map(({player, rank, count, rate}, i) =>
+      `<button type="button" class="search-person" data-search-person="${i}">`
+      + (rank ? `<strong>#${rank}</strong>` : '')
+      + identity(player)
+      + `<span class="search-person-count">同场 ${count} 场</span>`
+      + (Number.isFinite(rate) ? `<span>通过率 ${fmtNum(rate)}%</span>` : '')
+      + `<span class="search-person-action">${choosing ? '选择' : action}</span></button>`
+    ).join('')}</div>`;
+  }
+
+  function renderPlayerStats(result) {
+    const {rows, operation} = result.summary;
+    const compare = result.kind === 'comparison';
+    const label = {avg:'场均',sum:'合计',max:'最高单场',min:'最低单场'}[operation];
+    const header = `<tr><th scope="col">${label}</th>` + (compare ? '<th scope="col">我</th>' : '')
+      + '<th scope="col">队友</th>' + (compare ? '<th scope="col">我 − 队友</th>' : '') + '</tr>';
+    const body = rows.map(({metric, sampleCount, me, teammate, delta}) => {
+      const difference = delta === 0 ? '0' : Math.abs(delta) < 0.05
+        ? (delta > 0 ? '+<0.1' : '−<0.1') : (delta > 0 ? '+' : '−') + fmtNum(Math.abs(delta));
+      return `<tr><th scope="row"><span>${esc(metric.label.replace(/^个人/,''))}</span>`
+        + `<small>${sampleCount} 场</small></th>`
+        + (compare ? `<td>${fmtNum(me)}</td>` : '')
+        + `<td class="search-peer-value">${fmtNum(teammate)}</td>`
+        + (compare ? `<td>${esc(difference)}</td>` : '') + '</tr>';
+    }).join('');
+    return `<div class="search-comparison"><table><thead>${header}</thead><tbody>${body}</tbody></table></div>`;
+  }
+
   function renderResult(result) {
     if (!result) return renderInitialGuide();
-    const tagsHtml = renderTags(result.tags);
+    const tagsHtml = renderTags(result.tags, result.spec?.player);
+    if (result.status === 'ambiguous_teammate' && result.spec.choices) {
+      return tagsHtml + renderHeadline(result) + renderTeammates(result);
+    }
+    if (result.spec?.problem) return tagsHtml + renderHeadline(result);
     const isEmpty = !result.ok || result.kind === 'empty'
       || result.status === 'no_data'
       || result.status === 'no_matches'
@@ -243,6 +288,10 @@ window.SalmonSearch = (() => {
     }
 
     const headlineHtml = renderHeadline(result);
+    if (result.kind === 'teammates') return tagsHtml + headlineHtml + renderTeammates(result);
+    if (result.kind === 'comparison' || result.kind === 'profile') {
+      return tagsHtml + headlineHtml + renderPlayerStats(result);
+    }
     if (result.kind === 'aggregate' && result.summary) {
       return `${tagsHtml}${headlineHtml}${renderAggregate(result)}`;
     }
@@ -290,6 +339,7 @@ window.SalmonSearch = (() => {
   let wiredDialog = null;
   let chipSelection = null;
   let completion = null;
+  let playerResult = null;
 
   function focusQuery(input) {
     if (!input) return;
@@ -312,12 +362,18 @@ window.SalmonSearch = (() => {
     return {node, offset};
   }
 
-  function insertName(input, node, item) {
+  function nameToken(item) {
     const token = document.createElement('span');
     token.contentEditable = 'false';
     token.className = 'search-token';
     token.dataset.type = item.type;
+    if (item.player) token.dataset.playerKey = item.player.key;
     token.textContent = item.insertText;
+    return token;
+  }
+
+  function insertName(input, node, item) {
+    const token = nameToken(item);
     const range = document.createRange();
     range.setStart(node, item.start);
     range.setEnd(node, item.end);
@@ -336,7 +392,7 @@ window.SalmonSearch = (() => {
     const menu = dialog.querySelector('.search-completion');
     const list = dialog.querySelector('#search-options');
     if (!input || !menu || !list) return null;
-    const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼', stage:'地图'};
+    const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼', stage:'地图', teammate:'队友'};
     let items = [], active = 0, composing = false, source = null;
 
     function dismiss() {
@@ -373,8 +429,9 @@ window.SalmonSearch = (() => {
       source = run.node;
       list.innerHTML = items.map((item, index) =>
         `<div class="search-option" id="search-option-${index}" role="option" data-index="${index}" aria-selected="false">`
-        + `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`
+        + (item.player ? identity(item.player) : `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`)
         + (item.alias ? `<span class="search-option-alias" translate="no">${esc(item.alias)}</span>` : '')
+        + (item.player ? `<span class="search-option-alias">同场 ${item.player.count} 场</span>` : '')
         + `<span class="search-option-type">${labels[item.type]}</span></div>`
       ).join('');
       menu.hidden = false;
@@ -450,7 +507,7 @@ window.SalmonSearch = (() => {
         + `</header>`
         + `<div class="search-body">`
         + `<form id="search-form" class="search-form" role="search">`
-        + `<div id="search-input" contenteditable="plaintext-only" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-options" aria-placeholder="输入地图、武器或怪物的名称或俗称，例如「在斗技场用熊滚杀铁球最多」" spellcheck="false" enterkeyhint="search" aria-label="输入搜索问题"></div>`
+        + `<div id="search-input" contenteditable="plaintext-only" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-options" aria-placeholder="输入 @ 选择队友，也可以输入地图、武器或怪物的俗称" spellcheck="false" enterkeyhint="search" aria-label="输入搜索问题"></div>`
         + `<button type="submit" class="button primary">搜索</button>`
         + `<div class="search-completion" hidden>`
         + `<div id="search-options" role="listbox" aria-label="名称补全"></div>`
@@ -494,6 +551,19 @@ window.SalmonSearch = (() => {
           run(chipSelection.label);
           return;
         }
+        const row = findClosest(e.target, '[data-search-person]', 'data-search-person');
+        if (row && playerResult) {
+          const index = Number(row.dataset.searchPerson);
+          const {spec,items} = playerResult;
+          const player = spec.choices?.[index] ?? items[index]?.player;
+          if (!player) return;
+          const input = dialog.querySelector('#search-input');
+          const {before, after} = spec.resolve ?? {before:spec.scope === 'current_shift' ? '本期我和' : '我和', after:'对比'};
+          const token = nameToken({type:'teammate',player,insertText:'@' + player.name + '#' + player.tag});
+          input.replaceChildren(before, token, after);
+          run(input.textContent);
+          return;
+        }
         const card = findClosest(e.target, '[data-search-job]', 'data-search-job');
         if (card) {
           e.preventDefault();
@@ -511,6 +581,7 @@ window.SalmonSearch = (() => {
 
   function run(rawText) {
     completion?.dismiss();
+    playerResult = null;
     const text = String(rawText ?? '').trim();
     if (text !== chipSelection?.label) chipSelection = null;
     const dialog = getDialog();
@@ -530,7 +601,13 @@ window.SalmonSearch = (() => {
     const engine = window.SalmonSearchEngine;
     let result;
     if (engine && typeof engine.search === 'function') {
-      result = engine.search(chipSelection?.query ?? text, window.SALMON_DATA, getCurrentShiftId());
+      // The visible nameplate can change on sync. Bind selected tokens to the
+      // stable player key and never switch to a different player with that name.
+      const query = input?.querySelector?.('[data-player-key]')
+        ? Array.from(input.childNodes, node => node.dataset?.playerKey ? '@#' + node.dataset.playerKey + ' ' : node.textContent).join('')
+        : text;
+      result = engine.search(chipSelection?.query ?? query, window.SALMON_DATA, getCurrentShiftId());
+      if (result.kind === 'teammates' || result.spec.choices) playerResult = result;
     } else {
       result = {
         ok: false,
@@ -550,6 +627,8 @@ window.SalmonSearch = (() => {
 
     if (resultsEl) {
       resultsEl.innerHTML = renderResult(result);
+      const body = dialog.querySelector('.search-body');
+      if (body) body.scrollTop = 0;
     }
     return result;
   }

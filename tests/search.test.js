@@ -592,6 +592,151 @@ test('stage nicknames work in combined searches and do not override monster or e
   assert.equal(engine.search('测试临时地图胜率',imported).summary.sampleCount,1);
 });
 
+function sharedArchive() {
+  const shifts = [{id:'shift-1'},{id:'shift-2'}];
+  const jobs = [
+    ['a','小明','1001',30,12,true],
+    ['a','旧名字','0001',10,44,false],
+    ['b','小明','1002',14,60,true],
+    ['c','小明同学','1003',19,27,true],
+    ['a','小明','1001',99,99,true]
+  ].map(([key,name,tag,eggs,myEggs,clear],i) => {
+    const job = makeJob({id:`job-${i}`,shift:i===1?'shift-2':'shift-1',clear,me:{eggs:myEggs},
+      time:`2026-10-0${6-i}T01:00:00Z`,interrupted:i===4});
+    Object.assign(job.players[1],{key,name,eggs,appearance:{nameId:tag},kills:5+i,assist:i===1?null:5});
+    job.players[2].key = `other-${i}`;
+    job.players[3].key = `third-${i}`;
+    return job;
+  });
+  return {shifts,jobs};
+}
+
+test('teammate completion reuses one archive pass and refreshes on same-size imports', () => {
+  const e = createEngine(), data = sharedArchive();
+  let reads = 0;
+  const jobs = new Proxy(data.jobs, {get(target,key){
+    if (/^\d+$/.test(String(key))) reads++;
+    return target[key];
+  }});
+  const snapshot = {...data,jobs};
+  e.quickQueries(snapshot);
+  assert.equal(reads,jobs.length);
+  for (let i=0;i<20;i++) {
+    const choices = e.suggest('我和@小',snapshot);
+    assert.equal(choices[0].insertText,'@小明#1001');
+    assert.equal(choices[0].player.count,2);
+    assert.equal(choices[0].start,2);
+    assert.equal(e.suggest('我和@小明',snapshot)[1].player.key,'b');
+    assert.equal(e.suggest('跟小',snapshot)[0].start,1);
+    assert.equal(e.suggest('@旧名',snapshot)[0].insertText,'@小明#1001');
+    assert.equal(e.suggest('@',snapshot)[0].type,'teammate');
+    assert.equal(e.parseQuery('小明#1002场均搬蛋',snapshot).player.key,'b');
+  }
+  assert.equal(reads,jobs.length,'completion and parsing should not enumerate jobs again');
+  const replaced = {jobs:jobs.map((j,i)=>makeJob({id:String(i)}))};
+  assert.equal(e.suggest('@小明',replaced).length,0);
+  assert.equal(e.suggest('@阿明',replaced)[0].player.count,jobs.length);
+  assert.equal(e.search('@#a 的场均击杀',replaced).status,'unknown_teammate');
+});
+
+test('players are matched by ID across name changes and never merged by nickname or substring', () => {
+  const e=createEngine(), d=sharedArchive();
+  for (const q of ['小明的场均搬蛋','和小明一起打的胜率','我和@小明对比']) {
+    const r=e.search(q,d);
+    assert.equal(r.status,'ambiguous_teammate',q);
+    assert.deepEqual(Array.from(r.spec.choices,c=>c.key),['a','b']);
+    assert.equal(r.summary,null);
+  }
+  for (const q of ['@未匹配的胜率','和没人叫这个名字一起打的胜率','未保存的场均搬蛋','@小明#9999的击杀']) {
+    assert.equal(e.search(q,d).status,'unknown_teammate',q);
+  }
+  for (const q of ['旧名字的场均搬蛋','@小明#1001的平均搬蛋','@#a 的场均搬蛋']) {
+    const r=e.search(q,d);
+    assert.equal(r.summary.sampleCount,2);
+    assert.equal(r.summary.value,20);
+    assert.equal(r.summary.bestJob.id,'job-0');
+    assert.equal(r.spec.subject,'teammate');
+    assert.match(r.summary.label,/队友搬蛋/);
+  }
+  assert.equal(e.search('@小明#1002的场均搬蛋',d).summary.value,14);
+  assert.equal(e.search('@小明同学场均搬蛋',d).summary.value,19);
+  assert.equal(e.search('和旧名字一起打的胜率',d).summary.value,50);
+  assert.equal(e.search('和旧名字一起打时我的场均搬蛋',d).summary.value,28);
+  assert.equal(e.search('和旧名字一起打时全队场均搬蛋',d).summary.value,78);
+  assert.equal(e.search('本期@小明#1001场均搬蛋',d).summary.value,30);
+  assert.equal(e.search('旧名字击杀最多的一场',d).items[0].value,6);
+  assert.equal(e.search('旧名字总击杀',d).summary.value,11);
+  assert.equal(e.search('旧名字搬蛋前1场',d).items[0].job.id,'job-0');
+  assert.equal(e.search('@旧名字用滚筒的场次',d).status,'no_matches');
+  assert.equal(e.search('和旧名字一起用滚筒的场次',d).matchedCount,2);
+  assert.equal(e.search('@旧名字击杀铁球鱼最多',d).status,'unsupported_player_metric');
+  assert.equal(e.search('@旧名字的平均分',d).status,'unsupported_player_metric');
+  assert.equal(e.search('@旧名字和@小明同学对比',d).status,'multiple_teammates');
+});
+
+test('comparison uses pairwise complete jobs and supports personal statistics, totals and differences', () => {
+  const e=createEngine(),d=sharedArchive();
+  const profile=e.search('@旧名字的数据',d);
+  assert.equal(profile.kind,'profile');
+  assert.equal(profile.summary.rows.length,6);
+  for(const q of ['我和旧名字对比','对比我和@小明#1001','@旧名字和我的场均表现对比']) {
+    const comparison=e.search(q,d);
+    assert.equal(comparison.kind,'comparison',q);
+    const rows=comparison.summary.rows;
+    assert.equal(rows.length,6);
+    const eggs=rows.find(row=>row.metric.key==='me.eggs');
+    assert.deepEqual([eggs.me,eggs.teammate,eggs.delta,eggs.sampleCount],[28,20,8,2]);
+    const assists=rows.find(row=>row.metric.key==='me.assist');
+    assert.deepEqual([assists.me,assists.teammate,assists.delta,assists.sampleCount],[4,5,-1,1]);
+  }
+  const saves=e.search('我和旧名字谁救人更多',d);
+  assert.equal(saves.summary.rows.length,1);
+  assert.equal(saves.summary.rows[0].metric.key,'me.rescues');
+  assert.equal(saves.summary.rows[0].delta,1);
+  assert.equal(e.search('我和旧名字累计搬蛋对比',d).summary.rows[0].delta,16);
+  assert.equal(e.search('我和旧名字最高击杀对比',d).summary.rows[0].delta,6);
+  assert.equal(e.search('我和旧名字谁击杀铁球鱼更多',d).status,'unsupported_player_metric');
+});
+
+test('most frequent teammates count each ID once per valid job, support filters and preserve ties', () => {
+  const e=createEngine(),d=sharedArchive();
+  for (const q of ['和我一起次数最多的队友是谁','谁和我一起打得最多','我最常和谁组队','跟我一起打工场次最多的是谁']) {
+    const r=e.search(q,d);
+    assert.equal(r.kind,'teammates',q);
+    assert.equal(r.items.length,1);
+    assert.equal(r.items[0].player.name,'小明');
+    assert.equal(r.items[0].player.key,'a');
+    assert.equal(r.items[0].count,2);
+    assert.equal(r.items[0].rate,50);
+  }
+  const current=e.search('本期和我一起次数最多的队友是谁',d,'shift-1');
+  assert.equal(current.summary.tieCount,9);
+  assert.ok(current.items.every(row=>row.rank===1&&row.count===1));
+  assert.equal(e.search('队友同场排行前2名',d).items.length,11);
+  d.jobs[2].players[2].key='a';
+  d.jobs[2].players[3].key='a';
+  const dup=e.search('队友同场排行',{jobs:[...d.jobs]});
+  assert.equal(dup.items[0].count,3);
+  assert.equal(dup.items.some(row=>row.player.key==='me-key'),false);
+});
+
+test('short, reserved and duplicate names keep distinct, round-trippable identity labels', () => {
+  const e=createEngine();
+  const jobs=Array.from({length:18},(_,i)=>makeJob({id:String(i),
+    teammate:{name:i===17?'鱼':i===16?'本期':'鱼'+(i%2),key:'key-000'+i,appearance:{nameId:'5555'},eggs:i}}));
+  const data={jobs};
+  assert.equal(e.suggest('@',data).length,12);
+  assert.equal(e.suggest('@鱼',data)[0].player.key,'key-00017');
+  assert.equal(e.search('鱼的场均搬蛋',data).summary.value,17);
+  assert.equal(e.search('@本期的场均搬蛋',data).spec.scope,'all');
+  assert.equal(e.parseQuery('本期平均分',data).scope,'current_shift');
+  const same=e.suggest('@鱼0',data);
+  assert.equal(same.length,8);
+  for (const option of same) {
+    assert.equal(e.search(option.insertText+'的场均搬蛋',data).spec.player.key,option.player.key);
+  }
+});
+
 test('completion replaces only the term at the caret and uses the current archive', () => {
   const engine = createEngine();
   const data = sampleData();
@@ -1145,6 +1290,8 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   window.SalmonI18n.set('en');
   const {SalmonSearch:ui, SalmonSearchEngine:engine, SalmonI18n:i18n} = window;
   const check = html => {
+    // Names and nameplate IDs must stay in the original player's language.
+    html = html.replace(/<bdi class="search-identity" translate="no">.*?<\/bdi>/g,'');
     const texts = [...html.matchAll(/>([^<>]+)<|(?:aria-label|placeholder|title)="([^"]+)"/g)];
     for (const [,body,attr] of texts) {
       const source = (body ?? attr).trim();
@@ -1168,7 +1315,7 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   }
   for (const query of [...queries,'本期记录','打横纲时击倒高塔鱼最多','平均段位分数','横纲胜率','烤架鱼',
     '用滚筒的场次','金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
-    '平均团队红蛋','危险度高于500胜率','未知问题']) {
+    '平均团队红蛋','危险度高于500胜率','未知问题','我和阿明对比','@阿明平均搬蛋','@阿明','@小明的胜率']) {
     ui.run(query); check(results.innerHTML);
   }
   const query = queries[4];
