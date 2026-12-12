@@ -15,7 +15,11 @@ window.SalmonStats={
     const used=uses.filter(n=>n===id).length;
     return used<2?{used,remaining:2-used}:null;
   },
-  passedWaves(job){return job.clear?3:Math.max(0,Math.min(3,job.failedWave-1))},
+  waveCount(job){return job.rule==='TEAM_CONTEST'?5:3},
+  passedWaves(job){
+    const count=this.waveCount(job);
+    return job.clear?count:Math.max(0,Math.min(count,job.failedWave-1));
+  },
   killAverage(jobs,clearedOnly=false){
     const sample=clearedOnly?jobs.filter(j=>j.clear):jobs;
     return {count:sample.length,value:sample.length?sample.reduce((n,j)=>n+j.players.find(p=>p.me).kills,0)/sample.length:null};

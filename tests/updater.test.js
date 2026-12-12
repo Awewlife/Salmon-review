@@ -78,10 +78,10 @@ async function fixture(t,{corrupt=false,failCreate=false,imageArch=arch}={}){
   u.info={phase:'available',available:true,latest:'0.3.6'};
   return {u,trace,directory};
 }
-test('Big Run preserves legacy updater counts and subsequent updates must retain its jobs',async t=>{
-  const counts=updateJobCounts([{rule:'REGULAR'},{rule:'BIG_RUN'},{rule:'BIG_RUN'}]);
-  assert.deepEqual(counts,{jobs:1,bigRunJobs:2});
-  for(const [before,after,expected] of [[{jobs:1},counts,'success'],[counts,counts,'success'],[counts,{jobs:1,bigRunJobs:1},'failed']]){
+test('Big Run and Eggstra Work preserve legacy updater counts and subsequent updates must retain both',async t=>{
+  const counts=updateJobCounts([{rule:'REGULAR'},{rule:'BIG_RUN'},{rule:'BIG_RUN'},{rule:'TEAM_CONTEST'}]);
+  assert.deepEqual(counts,{jobs:1,bigRunJobs:2,contestJobs:1});
+  for(const [before,after,expected] of [[{jobs:1},counts,'success'],[{jobs:1,bigRunJobs:2},counts,'success'],[counts,counts,'success'],[counts,{...counts,bigRunJobs:1},'failed'],[counts,{...counts,contestJobs:0},'failed']]){
     const {u,trace}=await fixture(t),call=u.appCall;
     u.attempts=1;
     u.appCall=async(target,endpoint)=>({...await call(target,endpoint),...(target.Id==='old'?before:after)});

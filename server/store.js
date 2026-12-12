@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync,chmodSync} from 'node:fs';
 import path from 'node:path';
-import {hash,ownerOf,validateRecord,groupsOf,normalize,item,rejectSecrets,isThreeWaveRule} from './normalize.js';
+import {hash,ownerOf,validateRecord,groupsOf,normalize,item,rejectSecrets,mainWaveCount} from './normalize.js';
 import {validateCareer} from './career.js';
 import {historyAdjacency} from './continuity.js';
 
@@ -90,7 +90,7 @@ export class Store{
       // A chart timeline may include known interruptions, but statistical jobs
       // remain unchanged. Teammate detection uses the complete timeline. Never expose placeholder zeros
       // from an interrupted result as performance measurements.
-      const timeline=archived.filter(j=>j.supported||(j.interrupted&&isThreeWaveRule(j.rule)));
+      const timeline=archived.filter(j=>j.supported||(j.interrupted&&mainWaveCount(j.rule)));
       timeline.forEach((j,i)=>chartJobs.push({...j,index:i+1,
         continuousWithPrevious:i>0&&adjacent(group.id,timeline[i-1].id,j.id),
         ...(j.interrupted?{recordedPerformance:{hazard:j.hazard,eggs:j.eggs,kills:j.kills,power:j.power,players:j.players},hazard:null,eggs:null,power:null,kills:null,playerKills:null,
@@ -104,7 +104,7 @@ export class Store{
     }
     this.saveAssets(assets);
     return {generated:new Date().toISOString(),language:'zh-CN',timezone:'Asia/Hong_Kong',player:all.at(-1)?.players[0]?.name??'尚未导入战绩',jobs,chartJobs,shifts,
-      archived:all.length,excluded:all.filter(j=>!j.supported).map(j=>({id:j.id,time:j.time,stage:j.stage.name,reasons:j.reasons})),lastImport:this.get('lastImport')};
+      archived:all.length,excluded:all.filter(j=>!j.supported).map(j=>({id:j.id,shift:j.shift,time:j.time,stage:j.stage.name,reasons:j.reasons})),lastImport:this.get('lastImport')};
   }
   saveCareer(value){
     value=validateCareer(value);const owner=this.get('owner');

@@ -98,6 +98,12 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
       if(req.method==='GET'&&url.pathname==='/data.js'){
         res.writeHead(200,{'Content-Type':types['.js']});return res.end('window.SALMON_DATA = '+displayJson().replace(/</g,'\\u003c')+';');
       }
+      if(req.method==='GET'&&url.pathname==='/salmonid-aliases.js'){
+        // Read on each page load so edits to the mounted plain text file take effect on refresh.
+        const text=await readFile(path.join(root,'../dist/salmonid-aliases.txt'),'utf8');
+        res.writeHead(200,{'Content-Type':types['.js']});
+        return res.end('window.SalmonidAliasText = '+JSON.stringify(text).replace(/</g,'\\u003c')+';');
+      }
       if(req.method==='POST'&&['/api/import','/api/restore'].includes(url.pathname)){
         if(tasks.active||tasks.authBusy)throw new Error('busy');
         const body=await readBody(req);const result=url.pathname.endsWith('restore')?store.restore(body):store.import(body.documents);return send(res,200,result);

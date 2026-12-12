@@ -25,8 +25,15 @@ window.SalmonRecords=(()=>{
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function render(jobs){
     const records=calculate(jobs);
-    const items=[['grade','最高段位分数',''],['eggs','单场个人搬蛋','颗'],['kills','单场个人巨大鲑鱼击杀','只'],['streak','最长连胜','场']];
-    return `<section class="personal-records" aria-labelledby="personal-records-title"><div class="section-heading"><h2 id="personal-records-title">本期个人纪录</h2><span class="subtext">仅本期已保存的有效场次 · 并列取首次</span></div><div class="record-grid">${items.map(([key,label,unit])=>{
+    const contest=jobs[0]?.rule==='TEAM_CONTEST';
+    if(contest){
+      for(const job of jobs){
+        if(job.interrupted||job.supported===false||!Number.isFinite(job.eggs))continue;
+        if(!records.team||job.eggs>records.team.value)records.team={job,value:job.eggs};
+      }
+    }
+    const items=[contest?['team','单场团队搬蛋','颗']:['grade','最高段位分数',''],['eggs','单场个人搬蛋','颗'],['kills','单场个人巨大鲑鱼击杀','只'],['streak','最长连胜','场']];
+    return `<section class="personal-records" aria-labelledby="personal-records-title"><div class="section-heading"><h2 id="personal-records-title">${contest?'本期纪录':'本期个人纪录'}</h2><span class="subtext">仅本期已保存的有效场次 · 并列取首次</span></div><div class="record-grid">${items.map(([key,label,unit])=>{
       const record=records[key];
       const value=record?(key==='grade'?`${record.job.grade} ${record.value}`:`${record.value} ${unit}`):'暂无记录';
       const note=record?(key==='streak'?`第 ${record.start.index}—${record.job.index} 场 · 查看末场 →`:`第 ${record.job.index} 场 · 查看详情 →`):'等待有效场次';

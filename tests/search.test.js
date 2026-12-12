@@ -8,10 +8,12 @@ import { createApp } from '../server/main.js';
 import { fixture } from './fixtures.js';
 
 const distSource = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
+// Keep slang examples independent of edits to the local nickname file.
+const aliasText = ['垫肩飞鱼 = 垫肩、垃圾桶','高塔鱼 = 铁塔、塔','铁球鱼 = 铁球','炸弹鱼 = 绿帽','横纲 = 胖子'].join('\n');
 const ids = res => Array.from(res.items, i => i.job.id);
 
-function createEngine({ withGradeChart = true } = {}) {
-  const ctx = vm.createContext({ window: {} });
+function createEngine({ withGradeChart = true, aliases = aliasText } = {}) {
+  const ctx = vm.createContext({ window: {SalmonidAliasText:aliases} });
   if (withGradeChart) vm.runInContext(distSource('grade-chart.js'), ctx);
   vm.runInContext(distSource('search-engine.js'), ctx);
   return ctx.window.SalmonSearchEngine;
@@ -524,7 +526,7 @@ test('fallback handling: empty data, empty/unrecognized input, and zero-match fi
 });
 
 test('equipment, Salmonid and stage completions round-trip through the parser, including localized names', () => {
-  const ctx = vm.createContext({window:{}});
+  const ctx = vm.createContext({window:{SalmonidAliasText:distSource('salmonid-aliases.txt')}});
   for (const name of ['i18n-catalog','reference-i18n','i18n','reference-data','search-engine']) {
     vm.runInContext(distSource(name + '.js'), ctx);
   }
@@ -553,7 +555,7 @@ test('equipment, Salmonid and stage completions round-trip through the parser, i
     }
   }
   ctx.window.SalmonI18n = {t:text=>i18n.t(text,'en')};
-  assert.equal(engine.suggest('打垃圾',data)[0].insertText,'Flyfish');
+  assert.equal(engine.suggest('打垫肩飞',data)[0].insertText,'Flyfish');
   assert.equal(engine.suggest('用熊滚',data)[0].insertText,'Grizzco Roller');
   assert.equal(engine.suggest('我在破船',data)[0].insertText,"Marooner's Bay");
   assert.equal(engine.suggest('在海女',data)[0].insertText,'Inkblot Art Academy');
@@ -778,7 +780,7 @@ test('short, reserved and duplicate names keep distinct, round-trippable identit
 });
 
 test('guide names and dates use the same vocabulary as search and pick up imported names', () => {
-  const ctx = vm.createContext({window:{}});
+  const ctx = vm.createContext({window:{SalmonidAliasText:aliasText}});
   for (const file of ['i18n-catalog','reference-i18n','i18n','search-engine']) {
     vm.runInContext(distSource(file + '.js'), ctx);
   }
@@ -837,7 +839,7 @@ test('completion replaces only the term at the caret and uses the current archiv
 });
 
 test('nicknames and completed equipment names match the same job, without merging distinct weapons', () => {
-  const ctx = vm.createContext({window:{}});
+  const ctx = vm.createContext({window:{SalmonidAliasText:aliasText}});
   for (const name of ['i18n-catalog','search-engine']) vm.runInContext(distSource(name+'.js'),ctx);
   const engine = ctx.window.SalmonSearchEngine;
   const jobs = ['熊先生印章滚筒','Grizzco Roller','熊先生印章防空伞','快速爆破枪','快速爆破枪 精英']
@@ -929,7 +931,7 @@ test('cross-rank averages weight every job on the score chart scale while sums s
 });
 
 test('average grade matches the chart across promotion, demotion, skipped ranks and high EVP scores', () => {
-  const context = vm.createContext({window:{}});
+  const context = vm.createContext({window:{SalmonidAliasText:aliasText}});
   vm.runInContext(distSource('grade-chart.js'), context);
   for (const withGradeChart of [true, false]) {
     const engine = createEngine({withGradeChart});
@@ -1001,6 +1003,102 @@ test('hazard comparisons preserve strictness, decimal endpoints and both sides o
   assert.deepEqual(ids(engine.search('危险度200%以上且低于200.1%的场次', data)), ['1']);
   assert.ok(engine.search('危险度大于200胜率', data).tags.includes('危险度 > 200%'));
   assert.equal(engine.search('危险度低于0胜率', data).status, 'no_matches');
+});
+
+test('custom one-to-many names feed search, completions and guide without overriding failure cues',()=>{
+  const aliases = '# 说明\r\n铁板鱼 = 车、推土车, 撞撞，车、\r\n横纲 = 一哥、二哥\n垫肩飞鱼 = ';
+  const e=createEngine({aliases}), d={jobs:[]};
+  const terms=e.ALIASES.bosses['铁板鱼'];
+  assert.equal(terms.filter(x=>x==='车').length,1);
+  assert.ok(!terms.includes('')&&!e.ALIASES.bosses['垫肩飞鱼'].includes('垃圾桶'));
+  for(const term of ['车','推土车','撞撞','铁板鱼']){
+    assert.equal(e.suggest('杀'+term,d)[0].canonical,'铁板鱼');
+    assert.equal(e.parseQuery('杀'+term+'最多',d).filters.boss,'铁板鱼');
+  }
+  assert.equal(e.guideVocabulary(d).names('boss').find(x=>x.canonical==='铁板鱼').nickname,'车');
+  assert.equal(e.suggest('打二哥',d)[0].canonical,'横纲');
+  assert.equal(e.parseQuery('一哥胜率',d).filters.king,'横纲');
+  assert.equal(e.parseQuery('击杀垫肩飞鱼最多',d).filters.boss,'垫肩飞鱼');
+  assert.equal(e.suggest('三重龙卷风翻车',d).length,0);
+  const failure=e.parseQuery('三重龙卷风翻车',d);
+  assert.equal(failure.filters.boss,null);
+  assert.equal(failure.filters.outcome,'fail');
+});
+
+function contestArchive() {
+  return {shifts:[{id:'c',rule:'TEAM_CONTEST'},{id:'b',rule:'BIG_RUN'},{id:'r',rule:'REGULAR'}],jobs:[
+    makeJob({id:'r1',shift:'r',me:{eggs:30,kills:13},eggs:86,kills:46}),
+    makeJob({id:'b1',shift:'b',rule:'BIG_RUN',me:{eggs:30,kills:18},eggs:94,kills:50}),
+    makeJob({id:'c1',shift:'c',rule:'TEAM_CONTEST',me:{eggs:45,kills:14},eggs:160,kills:75}),
+    makeJob({id:'c2',shift:'c',rule:'TEAM_CONTEST',me:{eggs:36,kills:17},eggs:152,kills:64,clear:false,failedWave:5})
+  ]};
+}
+
+test('three and five wave records have independent rankings, cutoff ties and aggregate bests',()=>{
+  const e=createEngine(), d=contestArchive();
+  for(const [query,expected] of [
+    ['最大搬蛋',[30,45]],['最大击杀',[18,17]],['团队搬蛋最多',[94,160]],
+    ['团队击杀最多',[50,75]],['击倒高塔鱼最多',[1,1]],['@阿明搬蛋最多',[20,20]]
+  ]){
+    const r=e.search(query,d);
+    assert.equal(r.kind,'grouped',query);
+    assert.deepEqual(Array.from(r.groups,g=>g.summary.value),expected);
+    assert.equal(r.matchedCount,4);
+  }
+  const top=e.search('搬蛋前1场',d);
+  assert.deepEqual(ids(top.groups[0]).sort(),['b1','r1']);
+  assert.deepEqual(ids(top.groups[1]),['c1']);
+  for(const query of ['平均搬蛋','合计搬蛋']){
+    const r=e.search(query,d);
+    assert.equal(r.summary.value,query.startsWith('平均')?35.25:141);
+    assert.deepEqual(Array.from(r.summary.best,x=>x.job.players[0].eggs),[30,45]);
+    assert.equal(r.summary.bestJob,null);
+  }
+  assert.equal(e.search('本期搬蛋最多',d,'c').kind,'ranking');
+  assert.equal(e.search('团队打工竞赛搬蛋最多',d).summary.value,45);
+  assert.equal(e.search('胜率',d).summary.waveCount,null);
+  const rate=e.search('竞赛通过率',d).summary;
+  assert.deepEqual([rate.waveCount,rate.avgWaves,rate.value],[5,4.5,50]);
+  for(const query of ['团队竞赛第五波失败','第5波失败','W5翻车']){
+    assert.deepEqual(ids(e.search(query,d)),['c2'],query);
+  }
+});
+
+test('Eggstra Work comparisons require an explicit rule or a scoped contest shift, but co-play always counts',()=>{
+  const d=contestArchive(),e=createEngine(),q='我和@阿明谁搬蛋更多';
+  for(const query of [q,'我和@阿明谁击杀更多','我和@阿明谁红蛋更多','我和@阿明对比']){
+    const r=e.search(query,d,'c');
+    assert.equal(r.kind,'comparison');
+    assert.equal(r.summary.sampleCount,2);
+    assert.ok(r.tags.includes('对比已排除团队打工竞赛'));
+  }
+  assert.equal(e.search(q,d,'c').summary.rows[0].me,30);
+  for(const r of [e.search('团队打工竞赛'+q,d,'r'),e.search('竞赛'+q,d),e.search('这期'+q,d,'c'),
+    e.search(q,d,'c',{defaultScope:'current_shift'})]){
+    assert.equal(r.summary.sampleCount,2);
+    assert.equal(r.summary.rows[0].me,40.5);
+    assert.ok(r.tags.includes('竞赛分工不同，个人数据仅供参考'));
+  }
+  assert.equal(e.search('我和@阿明同场次数',d).summary.value,4);
+  assert.equal(e.search('和我一起次数最多的队友是谁',d).items[0].count,4);
+  assert.equal(e.search('竞赛队友同场排行',d).items[0].count,2);
+  assert.ok(e.suggest('@阿明',d).some(item=>item.player?.key==='mate-1'));
+  const only={...d,jobs:d.jobs.slice(2)};
+  const excluded=e.search(q,only,'c');
+  assert.equal(excluded.status,'no_matches');
+  assert.match(excluded.message,/团队打工竞赛/);
+  assert.match(excluded.hint,/加上「竞赛」/);
+  assert.equal(e.search('本期'+q,only,'c').summary.sampleCount,2);
+});
+
+test('one excluded job can have multiple reasons without inflating the total',()=>{
+  const invalid={id:'invalid',shift:'c',supported:false,reasons:['结算字段不完整','波次字段不完整']};
+  const d={...contestArchive(),chartJobs:[invalid],excluded:[invalid]};
+  const r=createEngine().search('本期记录',d,'c');
+  assert.equal(r.excludedCount,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.excludedReasons)),[
+    {reason:'结算字段不完整',count:1,also:[{reason:'波次字段不完整',count:1}]}
+  ]);
 });
 
 test('Big Run is a mode, and event and tide filters must match the same wave', () => {
@@ -1131,7 +1229,7 @@ test('real snapshot counts each exclusion once and uses the detail timeline for 
   g.historyDetails.nodes = [bad,good,first].map(f => ({id:f.record.result.id}));
   g.playCount = 2;
   const other = fixture({id:'other',start:'2026-09-23T00:00:00Z'});
-  const unsupported = fixture({id:'contest',rule:'TEAM_CONTEST'});
+  const unsupported = fixture({id:'unsupported',rule:'UNKNOWN'});
   app.store.import([first.summary,first.record,good.record,bad.record,other.summary,other.record,unsupported.summary,unsupported.record]);
   const data = await (await fetch('http://127.0.0.1:' + app.server.address().port + '/api/data')).json();
   const engine = createEngine(), shift = data.shifts.find(s => s.rule === 'BIG_RUN');
@@ -1144,6 +1242,9 @@ test('real snapshot counts each exclusion once and uses the detail timeline for 
     assert.equal(r.matchedCount, 1, query);
     assert.equal(r.totalCandidateJobs, 3);
     assert.equal(r.excludedCount, 2);
+    assert.deepEqual(Array.from(r.excludedReasons,a=>[a.reason,a.count]).sort(),[
+      ['对局中断：没有波次结算，不计入统计',1],['结算字段不完整',1]
+    ]);
     const card = r.items[0]?.job ?? r.summary.recentJobs[0];
     assert.equal(card.id, detail.id);
     assert.equal(card.index, detail.index);
@@ -1151,6 +1252,7 @@ test('real snapshot counts each exclusion once and uses the detail timeline for 
   }
   const all = engine.search('搬蛋记录', data);
   assert.equal(all.excludedCount, 3);
+  assert.equal(all.excludedReasons.find(a=>a.reason==='此模式暂未支持统计').count,1);
   assert.equal(all.totalCandidateJobs, data.archived);
   assert.equal(engine.search('本期记录', data, data.shifts[0].id).excludedCount, 0);
   assert.equal(engine.search('大型跑通过率', data).summary.sampleCount, 1);
@@ -1581,11 +1683,16 @@ test('HTTP server serves search static assets, index.html wiring, and real impor
   });
 
   // 1. Static files served with JS content-type
-  for (const file of ['search-engine.js', 'search.js']) {
+  for (const file of ['salmonid-aliases.js', 'search-engine.js', 'search.js']) {
     const res = await fetch(base + '/' + file);
     assert.equal(res.status, 200, file);
     assert.match(res.headers.get('content-type'), /^text\/javascript/);
-    assert.ok((await res.text()).length > 200);
+    const source = await res.text();
+    if (file === 'salmonid-aliases.js') {
+      const ctx = vm.createContext({window:{}});
+      vm.runInContext(source, ctx);
+      assert.equal(ctx.window.SalmonidAliasText, distSource('salmonid-aliases.txt'));
+    } else assert.ok(source.length > 200);
   }
 
   // 2. Only the dialog is global. The overview owns the search trigger.
@@ -1593,6 +1700,7 @@ test('HTTP server serves search static assets, index.html wiring, and real impor
   assert.doesNotMatch(html, /id="nav-search"/);
   assert.ok(html.includes('id="search-dialog"'));
   const enginePos = html.indexOf('search-engine.js');
+  assert.ok(html.indexOf('salmonid-aliases.js') > 0 && html.indexOf('salmonid-aliases.js') < enginePos);
   const uiPos = html.indexOf('search.js');
   const appPos = html.indexOf('app.js');
   assert.ok(appPos > 0 && enginePos > appPos && uiPos > enginePos, 'scripts must load in order: app.js -> search-engine.js -> search.js');

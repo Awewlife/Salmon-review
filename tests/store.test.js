@@ -17,7 +17,7 @@ test('empty store, orphan import, summary arrival, deduplication and restart',t=
 });
 test('old shifts persist when a new summary arrives; same day rules have separate identities',t=>{
   const {store}=setup(t),a=fixture(),b=fixture({id:'match-2',start:'2026-09-21T00:00:00Z'});store.import([a.record,a.summary]);store.import([b.record,b.summary]);assert.equal(store.snapshot().shifts.length,2);
-  const unsupported=fixture({id:'contest',rule:'TEAM_CONTEST'});store.import([unsupported.record,unsupported.summary]);assert.equal(store.snapshot().jobs.length,2);assert.equal(store.snapshot().excluded.length,1);
+  const contest=fixture({id:'contest',rule:'TEAM_CONTEST'});store.import([contest.record,contest.summary]);assert.equal(store.snapshot().jobs.length,3);assert.equal(store.snapshot().shifts.length,3);
 });
 test('archived Big Run jobs appear in their own shift, with EX-WAVE separate from the three main waves',t=>{
   const {store,dir}=setup(t),regular=fixture(),big=fixture({id:'big',rule:'BIG_RUN'});
@@ -41,6 +41,36 @@ test('archived Big Run jobs appear in their own shift, with EX-WAVE separate fro
     assert.deepEqual(reopened.backup().documents,backup.documents);
   }finally{reopened.close()}
 });
+test('Eggstra Work scores five waves, supports early failures and keeps interruptions off the scoreboard',t=>{
+  const {store}=setup(t);
+  const jobs=[0,1,2,3,4,5].map(failedWave=>fixture({id:'contest-'+failedWave,rule:'TEAM_CONTEST',failedWave}));
+  const [stop,short,extra,duplicate]=['stop','short','extra','duplicate'].map(id=>fixture({id,rule:'TEAM_CONTEST'}));
+  stop.record.result.resultWave=-1;stop.record.result.waveResults=[];
+  short.record.result.waveResults.pop();
+  extra.record.result.waveResults.push({...extra.record.result.waveResults[4],waveNumber:6});
+  duplicate.record.result.waveResults[4].waveNumber=4;
+  const all=[...jobs,stop,short,extra,duplicate];
+  for(const {record:{result}} of all){result.afterGrade=null;result.afterGradePoint=null}
+  const group=jobs[0].summary.result.historyGroups.nodes[0];
+  group.historyDetails.nodes=all.map(f=>({id:f.record.result.id}));group.playCount=all.length-1;
+  store.import([jobs[0].summary,...all.map(f=>f.record)]);
+  const {jobs:valid,chartJobs,shifts,excluded}=store.snapshot(),s=shifts[0];
+  assert.deepEqual([shifts.length,s.rule,s.loaded,s.interrupted,s.excluded],[1,'TEAM_CONTEST',6,1,3]);
+  assert.equal(chartJobs.length,7);
+  assert.equal(chartJobs.filter(j=>j.interrupted&&j.eggs===null).length,1);
+  assert.equal(excluded.length,4);
+  assert.ok(excluded.every(j=>j.shift===s.id));
+  assert.equal(excluded.filter(j=>j.reasons.includes('波次字段不完整')).length,3);
+  for(const job of valid){
+    const waves=job.clear?5:job.failedWave;
+    assert.equal(job.waves.length,waves);
+    assert.equal(job.eggs,waves*30);
+    assert.equal(metrics.passedWaves(job),job.clear?5:waves-1);
+    assert.equal(metrics.unusedSpecials(job,job.players[0]),null);
+  }
+  assert.equal(valid.filter(j=>j.clear).length,1);
+});
+
 test('Big Run keeps interruptions on the timeline and rejects incomplete results and unknown modes',t=>{
   const {store}=setup(t);
   const big=fixture({id:'big-1',rule:'BIG_RUN',failedWave:2}),stop=fixture({id:'big-2'}),bad=fixture({id:'big-3'});

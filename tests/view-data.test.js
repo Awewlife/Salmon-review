@@ -97,6 +97,27 @@ test('Big Run is identified in the shift picker, overview and detail even withou
   assert.match(app.innerHTML,/EX-WAVE.*头目联合.*未知/);
 });
 
+test('Eggstra Work has its own dated shift, five wave cards and team record in place of rank',()=>{
+  const {c,elements}=overviewContext();
+  const {record:{result:raw}}=fixture({rule:'TEAM_CONTEST'});
+  raw.afterGrade=null;raw.afterGradePoint=null;
+  const shift={id:'contest',rule:'TEAM_CONTEST',stage:raw.coopStage,weapons:[],start:raw.playedTime,end:'2026-09-21T00:00:00Z',loaded:1,total:1,complete:true};
+  const job={...normalize(raw,shift,()=>''),index:1};
+  vm.runInContext(source('grade-chart.js'),c);
+  vm.runInContext(source('personal-records.js'),c);
+  c.window.replaceData({...snapshot,jobs:[job],shifts:[shift]});
+  const app=elements.get('#app');
+  assert.match(app.innerHTML,/09\/19 — 09\/21 · 团队打工竞赛 · 示例场地/);
+  assert.match(app.innerHTML,/平均通过 <strong>5<\/strong> \/ 5 波/);
+  assert.match(app.innerHTML,/单场团队搬蛋.*150 颗/);
+  assert.match(app.innerHTML,/>本期纪录<\/h2>/);
+  assert.doesNotMatch(app.innerHTML,/最高段位分数|data-overview-mode="score"/);
+  c.location.hash='#'+job.id;vm.runInContext('route()',c);
+  assert.match(app.innerHTML,/JOB REPORT \/ #01 · 团队打工竞赛/);
+  assert.match(app.innerHTML,/WAVE 4[\s\S]*WAVE 5/);
+  assert.doesNotMatch(app.innerHTML,/EX-WAVE/);
+});
+
 test('overview performance chart opens the selected match for pointer and keyboard activation',()=>{
   const c=cache({getItem:()=>null,setItem(){}}),elements=new Map();
   const hits=[{dataset:{chartJob:'job-normal'}},{dataset:{chartJob:'job-interrupted'}}];

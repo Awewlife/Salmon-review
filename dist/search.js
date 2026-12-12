@@ -77,7 +77,8 @@ window.SalmonSearch = (() => {
     const parts = [];
     if (job.index != null) parts.push(`第 ${job.index} 场`);
     if (Number.isFinite(job.hazard)) parts.push(`危险度 ${fmtNum(job.hazard)}%`);
-    if (job.grade) {
+    if (job.rule === 'TEAM_CONTEST') parts.push('团队打工竞赛');
+    if (job.grade && job.grade !== '—') {
       parts.push(Number.isFinite(job.gradePoint) ? `${job.grade} ${fmtNum(job.gradePoint)}` : String(job.grade));
     }
     return parts;
@@ -169,7 +170,7 @@ window.SalmonSearch = (() => {
           + row('对局', metrics.filter(m => !m.key.includes('.')).map(m => m.label), '平均段位分数按分数曲线跨段位计算。危险度不能求和。')
           + row('鳞片', group('scales.'));
       case 'methods':
-        return row('单场纪录', ['最多','最少','最高','最低'], '「搬蛋纪录」查单场最高值。「搬蛋记录」列出最近的场次。')
+        return row('单场纪录', ['最多','最少','最高','最低'], '「搬蛋纪录」查单场最高值。「搬蛋记录」列出最近的场次。搬蛋和击杀按三波、五波分别排名。')
           + row('排名', ['前3场','倒数3场'], '数字可改为 1 到 50。末位并列的场次会一起显示。')
           + row('汇总', ['合计','平均','场均'], '例如「本期团队搬蛋合计」「上一期场均救援」。')
           + row('胜率与场数', ['通过率','胜率','头目击倒率','多少场'], '指定头目时查击倒率。场数按有效对局计算，排除掉线和不完整局。')
@@ -178,6 +179,7 @@ window.SalmonSearch = (() => {
         return row('指定队友', ['@'], '输入 @ 后选择队友，例如「@昵称 总击杀」。只补全同场至少 3 次的队友，其他人可输入完整昵称。同名时按编号选择。')
           + row('同场表现', ['和@'], '「和@昵称一起的胜率」只看你们共同参与的有效对局。')
           + row('队友对比', ['我和@'], '「我和@昵称谁搬蛋更多」对比同场的场均数据。也可以指定合计、最高或最低。')
+          + row('竞赛对比', ['团队打工竞赛'], '队友对比默认排除五波竞赛。指定竞赛模式或限定到竞赛排班后，才对比竞赛场次。')
           + row('同场次数', ['和我一起次数最多的队友是谁','队友排名前5'], '排名包含所有同场队友，包括只遇到过一次的玩家。');
       case 'filters': {
         const {rules, tides, events} = engine.ALIASES;
@@ -187,7 +189,7 @@ window.SalmonSearch = (() => {
             + `<div class="guide-words">${items.map(guideTerm).join('')}</div></details>`;
         };
         return row('模式', Object.values(rules).map(words => words[0]))
-          + row('结果', ['通过','失败','第1波失败','第2波失败','第3波失败','击倒头目','未击倒头目'])
+          + row('结果', ['通过','失败','第1波失败','第2波失败','第3波失败','第4波失败','第5波失败','击倒头目','未击倒头目'])
           + row('潮位', Object.values(tides).map(words => words[0]))
           + row('特殊波次', Object.keys(events), '同时选潮位和特殊波次时，两者必须出现在同一波。')
           + row('危险度', ['危险度>200','危险度≥200','危险度=200','危险度<200','危险度≤200','满危'], '可修改数字，也可以输入「危险度大于 200 且低于 300」。')
@@ -209,13 +211,43 @@ window.SalmonSearch = (() => {
         : `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`;
   }
 
+  function renderExclusions(result) {
+    if (!result.excludedCount) return '';
+    const reasons = result.excludedReasons ?? [];
+    const detail = reasons.map(({reason, count, also}) =>
+      `<span class="exclusion-line"><span>${esc(reason === '对局中断：没有波次结算，不计入统计' ? '对局中断，没有波次结算' : reason)}</span><b>${esc(count)} 场</b></span>`
+      + also.map(item => `<span class="exclusion-detail">其中 ${esc(item.count)} 场还存在${esc(item.reason)}的问题</span>`).join('')
+    ).join('');
+    return `<span class="search-excluded-note"><span>搜索范围内有 ${esc(result.excludedCount)} 场未纳入统计</span>`
+      + `<button type="button" class="exclusion-help" aria-label="未纳入统计的原因" aria-describedby="exclusion-tip">?</button>`
+      + `<span id="exclusion-tip" role="tooltip" hidden><strong>未纳入统计的原因</strong>${detail}`
+      + `<span class="exclusion-scope">按排班和时间范围统计，每场只计一次。此处尚未筛选队友、地图等条件。</span></span></span>`;
+  }
+
+  function bindExclusionHelp(results) {
+    const button = results.querySelector?.('.exclusion-help');
+    if (!button) return;
+    const tip = results.querySelector('#exclusion-tip');
+    const hide = () => { tip.hidden = true; };
+    const show = () => {
+      tip.hidden = false;
+      const rect = button.getBoundingClientRect();
+      const top = rect.top - tip.offsetHeight - 8;
+      tip.style.top = Math.max(8, top >= 8 ? top : Math.min(rect.bottom + 8, window.innerHeight - tip.offsetHeight - 8)) + 'px';
+      tip.style.left = Math.max(10, Math.min(rect.right - tip.offsetWidth, window.innerWidth - tip.offsetWidth - 10)) + 'px';
+    };
+    button.onpointerenter = button.onfocus = button.onclick = show;
+    button.onblur = hide;
+    button.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
+  }
+
   function renderHeadline(result) {
     const badges = [];
     if (Number(result.tieCount) > 1) {
       badges.push(`<span class="search-tie-badge">共 ${esc(result.tieCount)} 场并列</span>`);
     }
     if (Number(result.excludedCount) > 0) {
-      badges.push(`<span class="search-excluded-note">搜索范围内有 ${esc(result.excludedCount)} 场未纳入统计</span>`);
+      badges.push(renderExclusions(result));
     }
     const text = result.message ? `<span class="search-headline-text">${esc(result.message)}</span>` : '';
     if (!text && !badges.length) return '';
@@ -236,7 +268,8 @@ window.SalmonSearch = (() => {
         : `<span>${esc(summary.clears)} 场通过 / ${esc(summary.fails)} 场失败</span>`);
     }
     if (Number.isFinite(summary.avgWaves)) {
-      metaPills.push(`<span>平均通过 ${esc(fmtNum(summary.avgWaves))} / 3 波</span>`);
+      const denominator = summary.waveCount == null ? '' : ' / ' + summary.waveCount;
+      metaPills.push(`<span>平均通过 ${esc(fmtNum(summary.avgWaves))}${esc(denominator)} 波</span>`);
     }
     if (summary.gradeGroups?.length > 1) {
       for (const group of summary.gradeGroups) {
@@ -254,7 +287,12 @@ window.SalmonSearch = (() => {
       + (metaPills.length ? `<div class="search-summary-meta">${metaPills.join('')}</div>` : '')
       + `</section>`;
 
-    if (summary.bestJob && summary.bestJob.id) {
+    if (summary.best) {
+      html += summary.best.map(({label, job, displayValue}) =>
+        `<div class="search-subblock"><div class="search-subblock-title">${esc(label)}</div>`
+        + renderJobCard(job, {rankLabel:'最高单场', displayValue}) + '</div>'
+      ).join('');
+    } else if (summary.bestJob && summary.bestJob.id) {
       const bestVal = summary.bestDisplayValue
         || (Number.isFinite(summary.max)
           ? `${fmtNum(summary.max)}${summary.unit ? summary.unit : ''}`
@@ -309,9 +347,9 @@ window.SalmonSearch = (() => {
       unrecognized: '试试加上具体指标（如杀怪、搬蛋、胜率）或地图/怪物名称，也可以直接点击上方快捷示例。'
     };
     const message = result.message || fallbackMessages[status] || fallbackMessages.no_matches;
-    const hint = hints[status] || hints.no_matches;
+    const hint = result.hint || hints[status] || hints.no_matches;
     const excludedNote = Number(result.excludedCount) > 0
-      ? `<p class="search-empty-note">搜索范围内有 ${esc(result.excludedCount)} 场未纳入统计</p>`
+      ? `<p class="search-empty-note">${renderExclusions(result)}</p>`
       : '';
     return `<div class="search-empty" role="status">`
       + `<p class="search-empty-title">${esc(message)}</p>`
@@ -323,8 +361,9 @@ window.SalmonSearch = (() => {
   function renderTeammates(result) {
     const choosing = result.status === 'ambiguous_teammate';
     const rows = choosing ? result.spec.choices.map(player => ({player, count:player.count})) : result.items;
-    const action = result.spec.period || result.spec.scope === 'previous_shift' ? '对比该时段表现'
-      : result.spec.scope === 'current_shift' ? '对比本期表现' : '对比全部同场表现';
+    const action = result.spec.filters.rule === 'TEAM_CONTEST' ? '对比竞赛表现'
+      : result.spec.period || result.spec.scope === 'previous_shift' ? '对比该时段表现'
+      : result.spec.scope === 'current_shift' ? '对比本期表现' : '对比同场表现';
     return `<div class="search-result-list">${rows.map(({player, rank, count, rate}, i) =>
       `<button type="button" class="search-person" data-search-person="${i}">`
       + (rank ? `<strong>#${rank}</strong>` : '')
@@ -372,6 +411,12 @@ window.SalmonSearch = (() => {
     }
 
     const headlineHtml = renderHeadline(result);
+    if (result.kind === 'grouped') {
+      return tagsHtml + headlineHtml + result.groups.map(group =>
+        `<section class="search-subblock"><h3 class="search-mode-heading">${esc(group.label)}</h3>`
+        + renderHeadline(group) + renderItems(group) + '</section>'
+      ).join('');
+    }
     if (result.kind === 'teammates') return tagsHtml + headlineHtml + renderTeammates(result);
     if (result.kind === 'comparison' || result.kind === 'profile') {
       return tagsHtml + headlineHtml + renderPlayerStats(result);
@@ -701,6 +746,12 @@ window.SalmonSearch = (() => {
       wiredDialog = dialog;
       completion = bindCompletion(dialog);
       searchGuide = bindGuide(dialog);
+      const hideTip = () => {
+        const tip = dialog.querySelector('#exclusion-tip');
+        if (tip) tip.hidden = true;
+      };
+      dialog.querySelector('.search-body')?.addEventListener?.('scroll', hideTip);
+      window.addEventListener('resize', hideTip);
 
       dialog.addEventListener('change', e => {
         if (e.target?.name === 'search-scope') run(dialog.querySelector('#search-input').textContent, {keepGuide:true});
@@ -739,7 +790,8 @@ window.SalmonSearch = (() => {
           const player = spec.choices?.[index] ?? items[index]?.player;
           if (!player) return;
           const input = dialog.querySelector('#search-input');
-          const {before, after} = spec.resolve ?? {before:spec.scopeText + '我和', after:'对比'};
+          const rule = window.SalmonSearchEngine.ALIASES.rules[spec.filters.rule]?.[0] ?? '';
+          const {before, after} = spec.resolve ?? {before:spec.scopeText + rule + '我和', after:'对比'};
           const token = nameToken({type:'teammate',player,insertText:'@' + player.name + '#' + player.tag});
           input.replaceChildren(before, token, after);
           run(input.textContent);
@@ -813,6 +865,7 @@ window.SalmonSearch = (() => {
 
     if (resultsEl) {
       resultsEl.innerHTML = renderResult(result);
+      bindExclusionHelp(resultsEl);
       const body = dialog.querySelector('.search-body');
       if (body) body.scrollTop = 0;
     }
@@ -881,7 +934,9 @@ window.SalmonSearch = (() => {
       const dialog = getDialog();
       if (isDialogOpen(dialog)) {
         e.preventDefault();
-        if (!searchGuide?.dismiss()) close();
+        const tip = dialog.querySelector('#exclusion-tip');
+        if (tip && !tip.hidden) tip.hidden = true;
+        else if (!searchGuide?.dismiss()) close();
       }
     }
   });

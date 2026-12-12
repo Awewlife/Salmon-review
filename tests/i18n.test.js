@@ -113,7 +113,9 @@ test('rendered match details have complete English text and stable clear badges'
   const player={name:'Test player',key:'test',me:true,eggs:19,kills:9,power:664,rescues:3,deaths:1,assist:2,weapons:[]};
   const job={id:'test-job',shift:'test-shift',index:37,time:'2026-10-01T14:48:00Z',stage:{name:'漂浮落难船'},grade:'达人',gradePoint:60,hazard:86,clear:true,eggs:62,kills:42,power:2554,playerKills:41,players:[player],bosses:[],waves:[{number:1,eggs:19,quota:13,tide:'普通',event:'普通',appeared:27,specials:[]}],king:{name:'辰龙',clear:false},scales:{gold:0,silver:1,bronze:5},jobPoint:244,jobScore:74,jobRate:1.95,jobBonus:100};
   const window={SALMON_DATA:{jobs:[job],shifts:[{id:'test-shift'}],player:'Test player'},SalmonPreferences:{get:()=>({overviewMode:'performance'})}};
-  const context=vm.createContext({window,document,SalmonStats:{unusedSpecials:()=>null},SalmonRadarView:{mount(){}},SalmonRadar:{render:()=>''}});
+  const context=vm.createContext({window,document,SalmonRadarView:{mount(){}},SalmonRadar:{render:()=>''}});
+  vm.runInContext(readFileSync(new URL('../dist/metrics.js',import.meta.url),'utf8'),context);
+  context.SalmonStats=window.SalmonStats;
   const source=readFileSync(new URL('../dist/app.js',import.meta.url),'utf8').split("document.querySelector('.sidebar-bottom>p')")[0];
   vm.runInContext(source,context);
   const {api}=setup('inkling');

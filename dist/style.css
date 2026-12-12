@@ -355,7 +355,17 @@
 .search-headline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 13px;border-radius:10px;background:#1a1e22;border:1px solid var(--line);font-size:13px;line-height:1.6}
 .search-headline-text{color:var(--text);font-weight:500}
 .search-headline-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
-.search-excluded-note{color:#d7c491;font-size:11px}
+.search-mode-heading{color:var(--lime);font-size:14px;margin:6px 0 0}
+.search-excluded-note{display:inline-flex;align-items:center;gap:4px;color:#d7c491;font-size:12px}
+.exclusion-help{display:grid;place-items:center;width:16px;height:16px;flex:none;border-radius:50%;padding:0;border:1px solid currentColor;font:600 12px/1 "Segoe UI",sans-serif;background:transparent;color:inherit;cursor:help}
+.exclusion-help:is(:hover,:focus-visible){color:var(--lime);background:#313b26}
+#exclusion-tip{position:fixed;z-index:5;width:min(308px,calc(100vw - 24px));max-height:calc(100dvh - 16px);overflow:auto;text-align:left;padding:12px 14px;background:#292f33;color:var(--text);font-size:12px;line-height:1.6;border:1px solid #59636a;border-radius:10px;box-shadow:0 6px 24px #0008}
+#exclusion-tip strong{color:#e6d498;font-size:13px}
+.exclusion-line{display:flex;align-items:baseline;gap:10px;justify-content:space-between;margin-top:6px}
+.exclusion-line b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.exclusion-detail,.exclusion-scope{display:block;color:#bfcbce}
+.exclusion-scope{margin-top:9px;padding-top:8px;border-top:1px solid #444e53}
+@media(pointer:coarse){.exclusion-help{width:23px;height:23px}}
 .search-summary-card{padding:18px 20px;border-radius:12px;border:1px solid #49533f;background:linear-gradient(145deg,#272d24,#1e2327 78%);display:flex;flex-direction:column;gap:8px}
 .search-summary-label{font-size:12px;color:var(--muted);letter-spacing:.3px}
 .search-summary-value{font-size:32px;font-weight:750;letter-spacing:-.8px;color:var(--lime);line-height:1.15;font-variant-numeric:tabular-nums}

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 
 export const hash=value=>createHash('sha256').update(String(value)).digest('hex');
 export const number=value=>Number.isFinite(value)&&value>=0?value:null;
-export const isThreeWaveRule=rule=>rule==='REGULAR'||rule==='BIG_RUN';
+export const mainWaveCount=rule=>rule==='TEAM_CONTEST'?5:rule==='REGULAR'||rule==='BIG_RUN'?3:0;
 export function playerKey(id){
   if(typeof id!=='string'||!id.length)throw new Error('invalid_record');
   const decoded=Buffer.from(id,'base64').toString('utf8');
@@ -55,12 +55,18 @@ export function normalize(raw,group,asset){
   const reasons=[];
   const interrupted=raw.resultWave===-1&&waves.length===0;
   if(!group)reasons.push('缺少排班汇总，等待归类');
-  if(!isThreeWaveRule(rule))reasons.push('此模式暂未支持统计');
-  if(![0,1,2,3].includes(raw.resultWave)||number(raw.dangerRate)===null||players.length!==4||new Set(players.map(p=>p.key)).size!==4||players.some(p=>['eggs','kills','power','rescues','deaths'].some(k=>!Number.isInteger(p[k])))||!bosses.every(b=>Number.isInteger(b.team)))reasons.push('结算字段不完整');
-  const expected=raw.resultWave===0?3:raw.resultWave;
-  const normalWaves=waves.filter(w=>w.number>=1&&w.number<=3);
-  if(![1,2,3].includes(expected)||normalWaves.length!==expected||new Set(waves.map(w=>w.number)).size!==waves.length||waves.some(w=>![1,2,3,4].includes(w.number))||!Array.from({length:expected},(_,i)=>i+1).every(n=>normalWaves.some(w=>w.number===n&&Number.isInteger(w.eggs)))||normalWaves.some(w=>!Array.isArray(w.specials)))reasons.push('波次字段不完整');
-  const eggs=sum(waves.filter(w=>w.number<=3).map(w=>w.eggs)),playerEggs=sum(players.map(p=>p.eggs));
+  const waveCount=mainWaveCount(rule);
+  if(!waveCount)reasons.push('此模式暂未支持统计');
+  const validResult=Number.isInteger(raw.resultWave)&&raw.resultWave>=0&&raw.resultWave<=waveCount;
+  if((waveCount&&!validResult)||number(raw.dangerRate)===null||players.length!==4||new Set(players.map(p=>p.key)).size!==4||players.some(p=>['eggs','kills','power','rescues','deaths'].some(k=>!Number.isInteger(p[k])))||!bosses.every(b=>Number.isInteger(b.team)))reasons.push('结算字段不完整');
+  // Eggstra Work has five scoring waves. Only three-wave shifts can have an Xtrawave.
+  const expected=raw.resultWave===0?waveCount:raw.resultWave;
+  const lastWave=waveCount===3?4:waveCount;
+  const normalWaves=waves.filter(w=>w.number>=1&&w.number<=waveCount);
+  if(waveCount&&(!validResult||normalWaves.length!==expected||new Set(waves.map(w=>w.number)).size!==waves.length||
+    waves.some(w=>!Number.isInteger(w.number)||w.number<1||w.number>lastWave)||
+    normalWaves.some(w=>w.number>expected||!Number.isInteger(w.eggs)||!Array.isArray(w.specials))))reasons.push('波次字段不完整');
+  const eggs=sum(normalWaves.map(w=>w.eggs)),playerEggs=sum(players.map(p=>p.eggs));
   if(interrupted){
     for(const reason of ['结算字段不完整','波次字段不完整']){const i=reasons.indexOf(reason);if(i>=0)reasons.splice(i,1)}
     reasons.push('对局中断：没有波次结算，不计入统计');

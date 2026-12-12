@@ -68,8 +68,25 @@ window.SalmonSearchEngine = (() => {
       [name, [...new Set([...aliases, ...(terms[name] ?? [])])]])));
   }
 
+  // Keep community nicknames separate from the official multilingual names.
+  const nicknames = new Map();
+  for (const line of (window.SalmonidAliasText ?? '').split(/\r?\n/)) {
+    const row = line.trim();
+    if (!row || row.startsWith('#')) continue;
+    const at = row.indexOf('=');
+    if (at < 1) continue;
+    const values = row.slice(at+1).split(/[、,，]/).map(s => s.trim()).filter(Boolean);
+    nicknames.set(row.slice(0,at).trim(), [...new Set(values)]);
+  }
+
+  function salmonidNames(names) {
+    return withGameNames(Object.fromEntries(Object.entries(names).map(([name, official]) =>
+      [name, [...(nicknames.get(name) ?? []), ...official]])));
+  }
+
   const ALIASES = Object.freeze({
     rules: Object.freeze({
+      TEAM_CONTEST: ['团队打工竞赛','团队竞赛','打工竞赛','團隊打工競賽','團隊競賽','打工競賽','竞赛','競賽','eggstra work','バイトチームコンテスト','バチコン'],
       BIG_RUN: ['大型跑', '大跑', 'big run', 'bigrun', 'ビッグラン'],
       REGULAR: ['常规打工', '常規打工', '普通打工', '一般打工', 'regular shift', '通常バイト']
     }),
@@ -122,28 +139,28 @@ window.SalmonSearchEngine = (() => {
       '螃蟹坦克': ['螃蟹', '蟹坦'], '赞气弹': ['赞气', '讚氣', '元气弹', '元氣彈'],
       '鲨鱼坐骑': ['鲨鱼车', '鯊魚車', '鲨车', '鯊車', '鲨鱼滑板']
     }),
-    bosses: withGameNames({
-      '垫肩飞鱼': ['垫肩飞鱼', '墊肩飛魚', '垫肩', '墊肩', '垃圾桶', '导弹', '導彈', '飞鱼', '飛魚', '肩垫', 'flyfish', 'カタパッド'],
-      '高塔鱼': ['高塔鱼', '高塔魚', '铁塔', '高塔', '激光塔', '塔', 'stinger', 'タワー'],
-      '铁球鱼': ['铁球鱼', '鐵球魚', '铁球', '大炮', '炮手', 'big shot', 'bigshot', 'テッキュウ'],
-      '炸弹鱼': ['炸弹鱼', '炸彈魚', '大绿帽', '绿帽', '炸弹', '爆弹', '爆彈', 'steelhead', 'バクダン'],
-      '蛇鱼': ['蛇鱼', '蛇魚', '长蛇', '大蛇', '钢蛇', '鋼蛇', '蛇', 'steel eel', 'steeleel', 'ヘビ'],
-      '铁板鱼': ['铁板鱼', '鐵板魚', '铁板', '鐵板', '小车', '小車', '铲车', '鏟車', 'scrapper', 'テッパン'],
-      '鼹鼠鱼': ['鼹鼠鱼', '鼴鼠魚', '鼹鼠', '鼴鼠', '地鼠', '鲨鱼嘴', '大嘴', 'maws', 'モグラ'],
-      '蝙蝠鱼': ['蝙蝠鱼', '蝙蝠魚', '蝙蝠', '雨伞', '雨傘', 'drizzler', 'コウモリ'],
-      '柱鱼': ['柱鱼', '柱魚', '柱子', '电线杆', '電線桿', '旋转柱', '鱼棒', '魚棒', '柱', 'fish stick', 'fishstick', 'ハシラ'],
-      '潜水鱼': ['潜水鱼', '潛水魚', '潜水', '潛水', '海豚', '圈圈', '画圈', '畫圈', 'flipper-flopper', 'flipper', 'ダイバー'],
-      '锅盖鱼': ['锅盖鱼', '鍋蓋魚', '锅盖', '鍋蓋', '飞碟', '飛碟', 'ufo', "slammin' lid", 'slammin lid', 'ナベブタ'],
-      '金鲑鱼': ['金鲑鱼', '金鮭魚', '金鱼', '金魚', 'goldie', 'キンシャケ'],
-      '烤架鱼': ['烤架鱼', '烤架魚', '烤架', '铁板烧', '鐵板燒', 'griller', 'グリル'],
-      '泥鲑鱼': ['泥鲑鱼', '泥鮭魚', '泥鱼', '泥魚', '泥巴', 'mudmouth', 'ドロシャケ'],
-      '直升机鲑鱼': ['直升机鲑鱼', '直升機鮭魚', '直升机', '直升機', 'chinook', 'シャケコプター']
+    bosses: salmonidNames({
+      '垫肩飞鱼': ["墊肩飛魚", "flyfish", "カタパッド"],
+      '高塔鱼': ["高塔魚", "stinger", "タワー"],
+      '铁球鱼': ["鐵球魚", "big shot", "bigshot", "テッキュウ"],
+      '炸弹鱼': ["炸彈魚", "steelhead", "バクダン"],
+      '蛇鱼': ["蛇魚", "steel eel", "steeleel", "ヘビ"],
+      '铁板鱼': ["鐵板魚", "scrapper", "テッパン"],
+      '鼹鼠鱼': ["鼴鼠魚", "maws", "モグラ"],
+      '蝙蝠鱼': ["蝙蝠魚", "drizzler", "コウモリ"],
+      '柱鱼': ["柱魚", "fish stick", "fishstick", "ハシラ"],
+      '潜水鱼': ["潛水魚", "flipper-flopper", "flipper", "ダイバー"],
+      '锅盖鱼': ["鍋蓋魚", "slammin' lid", "slammin lid", "ナベブタ"],
+      '金鲑鱼': ["金鮭魚", "goldie", "キンシャケ"],
+      '烤架鱼': ["烤架魚", "griller", "グリル"],
+      '泥鲑鱼': ["泥鮭魚", "mudmouth", "ドロシャケ"],
+      '直升机鲑鱼': ["直升機鮭魚", "chinook", "シャケコプター"]
     }),
-    kings: withGameNames({
-      '横纲': ['横纲', '橫綱', '胖子', '相扑', '相撲', 'cohozuna', 'ヨコヅナ'],
-      '辰龙': ['辰龙', '辰龍', '飞龙', '飛龍', '长龙', '長龍', 'horrorboros', 'タツ'],
-      '巨颚': ['巨颚', '巨顎', '大颚', '大顎', '巨鳄', '巨鱷', '大白鲨', '大白鯊', 'megalodontia', 'ジョー'],
-      '头目联合': ['头目联合', '頭目聯合', '三头目', '三頭目', '三王', 'triumvirate', 'オカシラ連合']
+    kings: salmonidNames({
+      '横纲': ["橫綱", "cohozuna", "ヨコヅナ"],
+      '辰龙': ["辰龍", "horrorboros", "タツ"],
+      '巨颚': ["巨顎", "megalodontia", "ジョー"],
+      '头目联合': ["頭目聯合", "triumvirate", "オカシラ連合"]
     }),
     stages: withGameNames({
       '漂浮落难船': ['破船', '落难船', '落難船', '难破船', '難破船', '沉船', '大船', "marooner's bay", 'marooners bay', '漂浮落難船', '難破船ドン・ブラコ'],
@@ -609,7 +626,8 @@ window.SalmonSearchEngine = (() => {
     if (normalize(alias) !== normalize(insertText)) hint = alias;
     else if (insertText === canonical && Object.hasOwn(names, canonical)) {
       const official = window.SalmonLocaleCatalog?.terms?.[canonical] ?? [];
-      hint = names[canonical].find(s => s !== canonical && !official.includes(s)) ?? '';
+      hint = type === 'boss' || type === 'king' ? nicknames.get(canonical)?.[0] ?? ''
+        : names[canonical].find(s => s !== canonical && !official.includes(s)) ?? '';
     }
     return {type, canonical, insertText, alias: hint, start, end};
   }
@@ -629,9 +647,10 @@ window.SalmonSearchEngine = (() => {
         return [...names].map(canonical => {
           const {insertText} = suggestion({type, canonical, alias:canonical}, 0, 0);
           const traditional = window.SalmonLocaleCatalog?.terms?.[canonical]?.[0] ?? '';
-          const nicknames = (Object.hasOwn(aliases, canonical) ? aliases[canonical] : [])
+          const shortNames = (Object.hasOwn(aliases, canonical) ? aliases[canonical] : [])
             .filter(s => s !== canonical && s !== traditional && /[\u3400-\u9fff]/.test(s));
-          const nickname = nicknames.find(s => !canonical.includes(s) && !traditional.includes(s)) ?? nicknames[0];
+          const nickname = type === 'boss' || type === 'king' ? nicknames.get(canonical)?.[0]
+            : shortNames.find(s => !canonical.includes(s) && !traditional.includes(s)) ?? shortNames[0];
           return {type, canonical, insertText, nickname};
         });
       }
@@ -644,7 +663,7 @@ window.SalmonSearchEngine = (() => {
     const left = text.slice(0, caret);
     const candidates = suggestPlayers(left, people);
     if (candidates) return candidates;
-    if (/(?:最高|最多|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
+    if (/(?:翻[车車]|最高|最多|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
     // Match the longest suffix up to the caret. Indices refer to the original
     // input, even when the lookup key is normalized (e.g. full-width ４Ｋ).
     for (let start = Math.max(0, caret - maxLength); start < caret; start++) {
@@ -687,7 +706,7 @@ window.SalmonSearchEngine = (() => {
     else if (!s.period) tags.push('范围：全部历史');
     if (s.period) tags.push(`范围：${s.period.name}`, s.period.caption);
     if (s.excludeInvalid !== false) tags.push('排除掉线与不完整局');
-    if (f.rule) tags.push(f.rule === 'BIG_RUN' ? '模式：大型跑' : '模式：常规打工');
+    if (f.rule && Object.hasOwn(ALIASES.rules, f.rule)) tags.push('模式：' + ALIASES.rules[f.rule][0]);
     if (f.stage) tags.push(`地图：${f.stage}`);
     if (f.weapon) tags.push(`武器：${f.weapon}`);
     if (f.special) tags.push(`特殊武器：${f.special}`);
@@ -975,14 +994,14 @@ window.SalmonSearchEngine = (() => {
     }
 
     // 4. Failed wave (e.g. "第1波失败", "W2失败", "三波翻车")
-    let fw = matchRegex(/(?:第\s*([123一二三])\s*波|w\s*([123])|wave\s*([123])|([123一二三])\s*波)\s*(?:失败|翻车|灭队|团灭|输了|未通过|阵亡|fail|failed)/, m => `failedWave:${m[0]}`);
+    let fw = matchRegex(/(?:第\s*([12345一二三四五])\s*波|w\s*([12345])|wave\s*([12345])|([12345一二三四五])\s*波)\s*(?:失败|翻车|灭队|团灭|输了|未通过|阵亡|fail|failed)/, m => `failedWave:${m[0]}`);
     if (!fw) {
-      fw = matchRegex(/(?:失败|翻车|灭队|团灭|未通过)\s*(?:在|于)?\s*(?:第\s*([123一二三])\s*波|w\s*([123])|wave\s*([123]))/, m => `failedWave:${m[0]}`);
+      fw = matchRegex(/(?:失败|翻车|灭队|团灭|未通过)\s*(?:在|于)?\s*(?:第\s*([12345一二三四五])\s*波|w\s*([12345])|wave\s*([12345]))/, m => `failedWave:${m[0]}`);
     }
     if (fw) {
       const rawWave = fw[1] || fw[2] || fw[3] || fw[4];
       const waveNum = parseChineseOrArabicNumber(rawWave);
-      if (waveNum >= 1 && waveNum <= 3) {
+      if (waveNum >= 1 && waveNum <= 5) {
         spec.filters.outcome = 'fail';
         spec.filters.failedWave = waveNum;
       }
@@ -1023,11 +1042,13 @@ window.SalmonSearchEngine = (() => {
 
     // 8. Bosses (alias + dynamic, longest first, with boss vs event disambiguation)
     const bossEntries = dyn.words.boss;
+    // A one-character nickname such as 车 must not consume a failure cue.
+    const bossText = remaining.replace(/翻[车車]/g, '  ');
     const hasKillVerbInNorm = /(?:击杀|擊殺|杀怪|杀敌|打倒|击倒|擊倒|讨伐|討伐|消灭|干掉|处理|清怪|清|杀|kill|kills|defeat)/.test(norm);
     const hasEventCueInNorm = /(?:进发|来袭|喷发|寻找|事件|胜率|通过率|通关率|过关率|成功率|波次|几波|event)/.test(norm);
     let bossHit;
     for (const entry of bossEntries) {
-      const hit = findToken(remaining, entry.norm);
+      const hit = findToken(bossText, entry.norm);
       if (hit) {
         const grillerEvent = entry.canonical === '烤架鱼' && !/出现|刷出|最多|最少|数量/.test(norm);
         if (!spec.filters.event && DUAL_BOSS_TO_EVENT[entry.canonical] && !hasKillVerbInNorm && (hasEventCueInNorm || grillerEvent)) {
@@ -1245,7 +1266,7 @@ window.SalmonSearchEngine = (() => {
 
     // 16. Outcome (if not win_rate and not already set by failedWave)
     if (spec.operation !== 'win_rate' && !spec.filters.outcome) {
-      if (matchRegex(/(?:未通过|没通过|没过|失败|失敗|翻车|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
+      if (matchRegex(/(?:未通过|没通过|没过|失败|失敗|翻车|翻車|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
         spec.filters.outcome = 'fail';
       } else if (matchRegex(/(?:通过|通关|过关|胜利|赢了|全过|\bclear\b|\bcleared\b|\bwin\b|\bwon\b)/, m => `outcome:clear:${m[0]}`)) {
         spec.filters.outcome = 'clear';
@@ -1459,12 +1480,13 @@ window.SalmonSearchEngine = (() => {
     return true;
   }
 
+  const waveCount = job => job.rule === 'TEAM_CONTEST' ? 5 : 3;
   function passedWavesOf(job) {
     if (!job) return null;
-    if (job.clear === true) return 3;
+    if (job.clear === true) return waveCount(job);
     if (job.clear === false) {
       const fw = Number.isInteger(job.failedWave) && job.failedWave >= 1 ? job.failedWave : 1;
-      return Math.max(0, Math.min(3, fw - 1));
+      return Math.max(0, Math.min(waveCount(job), fw - 1));
     }
     return null;
   }
@@ -1539,6 +1561,44 @@ window.SalmonSearchEngine = (() => {
     return metric.boss ? `${metric.label}（${metric.boss}）` : metric.label;
   }
 
+  const interruption = '对局中断：没有波次结算，不计入统计';
+
+  // The timeline and archive can describe the same job. Keep one primary
+  // reason per ID and show any extra validation issues under that reason.
+  function exclusionSummary(excluded, shifts) {
+    const groups = new Map();
+    function add(reason, count, others = []) {
+      if (!count) return;
+      const group = groups.get(reason) ?? {reason, count:0, also:new Map()};
+      group.count += count;
+      for (const other of others) {
+        if (other !== reason) group.also.set(other, (group.also.get(other) ?? 0) + 1);
+      }
+      groups.set(reason, group);
+    }
+    let known = 0;
+    for (const reasons of excluded.values()) {
+      if (!reasons.size) continue;
+      add(reasons.has(interruption) ? interruption : reasons.values().next().value, 1, reasons);
+      known++;
+    }
+    // Older snapshots may have only shift totals. Never apply a whole
+    // shift's totals to a partial date range.
+    const stopped = shifts.reduce((n,s) => n + (s.interrupted ?? 0), 0);
+    const other = shifts.reduce((n,s) => n + (s.excluded ?? 0), 0);
+    const total = Math.max(excluded.size, stopped + other);
+    const extraStops = Math.min(total - known, Math.max(0, stopped - (groups.get(interruption)?.count ?? 0)));
+    add(interruption, extraStops);
+    const remaining = total - known - extraStops;
+    const incomplete = Math.min(other, remaining);
+    add('结算或波次数据不完整', incomplete);
+    add('未记录具体原因', remaining - incomplete);
+    const reasons = [...groups.values()].map(({reason,count,also}) => ({
+      reason,count,also:[...also].map(([reason,count]) => ({reason,count}))
+    })).sort((a,b) => b.count - a.count);
+    return {excludedCount:total, excludedReasons:reasons};
+  }
+
   // Statistics use jobs. The timeline supplies the numbering shown by the
   // overview and detail routes, including gaps left by disconnected players.
   function searchScope(data, spec) {
@@ -1556,30 +1616,36 @@ window.SalmonSearchEngine = (() => {
     };
     const invalid = j => j.interrupted === true || j.supported === false;
     const indices = new Map();
-    const excluded = new Set();
+    const excluded = new Map();
+    function exclude(job) {
+      const reasons = excluded.get(job.id) ?? new Set();
+      if (job.interrupted) reasons.add(interruption);
+      for (const reason of job.reasons ?? []) {
+        if (typeof reason === 'string' && reason) reasons.add(reason);
+      }
+      excluded.set(job.id, reasons);
+    }
     for (const job of data?.chartJobs ?? []) {
       if (!inScope(job)) continue;
-      if (invalid(job)) excluded.add(job.id);
+      if (invalid(job)) exclude(job);
       else if (job.index != null) indices.set(job.id, job.index);
     }
     for (const job of data?.excluded ?? []) {
-      if (inScope(job)) excluded.add(job.id);
+      if (inScope(job)) exclude(job);
     }
     const validJobs = [];
     for (const job of data?.jobs ?? []) {
       if (!inScope(job)) continue;
       if (spec.excludeInvalid !== false && invalid(job)) {
-        excluded.add(job.id);
+        exclude(job);
         continue;
       }
       const index = indices.get(job.id);
       validJobs.push(index != null && index !== job.index ? {...job, index} : job);
     }
-    // Archived exclusions lack a shift ID in existing snapshots. Per-shift
-    // counts also include incomplete jobs missing from both arrays.
-    const omitted = period ? 0 : shifts.reduce((n,s) => n + (s.interrupted ?? 0) + (s.excluded ?? 0), 0);
-    const excludedCount = spec.excludeInvalid === false ? 0 : Math.max(excluded.size, omitted);
-    return { validJobs, excludedCount, totalCandidateJobs: validJobs.length + excludedCount };
+    const summary = spec.excludeInvalid === false ? {excludedCount:0, excludedReasons:[]}
+      : exclusionSummary(excluded, period ? [] : shifts);
+    return { validJobs, ...summary, totalCandidateJobs: validJobs.length + summary.excludedCount };
   }
 
   function groupGradeScores(scored) {
@@ -1670,7 +1736,7 @@ window.SalmonSearchEngine = (() => {
   function executeQuery(rawSpec, data) {
     const spec = normalizeSpecForExecution(rawSpec);
     const tags = spec.tags;
-    const {validJobs, excludedCount, totalCandidateJobs} = searchScope(data, spec);
+    const {validJobs, ...scope} = searchScope(data, spec);
 
     if (!data?.jobs?.length) {
       return {
@@ -1678,8 +1744,7 @@ window.SalmonSearchEngine = (() => {
         status: 'no_data',
         kind: 'empty',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: 0,
         items: [],
         tieCount: 0,
@@ -1689,10 +1754,10 @@ window.SalmonSearchEngine = (() => {
       };
     }
 
-    const context = {spec, totalCandidateJobs, excludedCount, tags, items:[], tieCount:0};
+    const context = {spec, ...scope, tags, items:[], tieCount:0};
     const empty = (status, message) => ({...context, ok:status === 'no_matches', status,
       kind:'empty', matchedCount:0, summary:null, message});
-    if (spec.scopeConflict) return {...empty('scope_conflict','请只指定一个排班和一个时间范围。'),tags:[],excludedCount:0};
+    if (spec.scopeConflict) return {...empty('scope_conflict','请只指定一个排班和一个时间范围。'),tags:[],excludedCount:0,excludedReasons:[]};
     if (spec.problem === 'unsupported_player_metric' && spec.metric?.key === 'boss.me') {
       return empty(spec.problem, `NSO 只提供队友的总击杀数，无法按怪物种类细分。${spec.metric.boss}的击杀数只能查自己或全队。`);
     }
@@ -1712,8 +1777,7 @@ window.SalmonSearchEngine = (() => {
         status: 'unrecognized',
         kind: 'empty',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: 0,
         items: [],
         tieCount: 0,
@@ -1723,15 +1787,28 @@ window.SalmonSearchEngine = (() => {
       };
     }
 
-    const matched = validJobs.filter(job => matchesFilters(job, spec));
+    let matched = validJobs.filter(job => matchesFilters(job, spec));
+    if (spec.subject === 'compare') {
+      const selected = spec.shiftId && data.shifts?.find(s => s.id === spec.shiftId);
+      const contest = spec.filters.rule === 'TEAM_CONTEST' || selected?.rule === 'TEAM_CONTEST';
+      if (contest) {
+        tags.push('竞赛分工不同，个人数据仅供参考');
+      } else if (matched.some(job => job.rule === 'TEAM_CONTEST')) {
+        matched = matched.filter(job => job.rule !== 'TEAM_CONTEST');
+        tags.push('对比已排除团队打工竞赛');
+        if (!matched.length) {
+          return {...empty('no_matches','符合条件的同场记录都来自团队打工竞赛。'),
+            hint:'在问题中加上「竞赛」，即可单独对比这些场次。'};
+        }
+      }
+    }
     if (matched.length === 0) {
       return {
         ok: true,
         status: 'no_matches',
         kind: 'empty',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: 0,
         items: [],
         tieCount: 0,
@@ -1778,8 +1855,7 @@ window.SalmonSearchEngine = (() => {
         status: 'ok',
         kind: 'list',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: matched.length,
         items,
         tieCount: 0,
@@ -1812,7 +1888,7 @@ window.SalmonSearchEngine = (() => {
         ok: true,
         status: 'ok',
         kind: 'aggregate',
-        spec, totalCandidateJobs, excludedCount,
+        spec, ...scope,
         matchedCount: matched.length,
         items: [],
         tieCount: 0,
@@ -1826,6 +1902,7 @@ window.SalmonSearchEngine = (() => {
           sampleCount: matched.length,
           unit: counting ? '场' : '%',
           avgWaves: counting ? null : avgWaves,
+          waveCount: matched.every(j => waveCount(j) === waveCount(matched[0])) ? waveCount(matched[0]) : null,
           avgWavesDisplay: counting || kingBattle ? null : `${formatNumber(avgWaves, 2)} 波`,
           recentJobs
         },
@@ -1848,8 +1925,7 @@ window.SalmonSearchEngine = (() => {
         status: 'no_matches',
         kind: 'empty',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: 0,
         items: [],
         tieCount: 0,
@@ -1859,6 +1935,32 @@ window.SalmonSearchEngine = (() => {
       };
     }
 
+    const byWaves = ['me.eggs','team.eggs','me.kills','team.kills','boss.me','boss.team'].includes(spec.metric.key);
+    const formats = byWaves ? [
+      {label:'常规打工与大型跑 · 3 波', entries:scored.filter(e => waveCount(e.job) === 3)},
+      {label:'团队打工竞赛 · 5 波', entries:scored.filter(e => waveCount(e.job) === 5)}
+    ].filter(group => group.entries.length) : [];
+    if (formats.length === 2 && ['max','min','top','bottom'].includes(spec.operation)) {
+      const groups = formats.map(({label, entries}) => ({
+        label, ...scoreResult(spec, entries, {}, [])
+      }));
+      return {...success, kind:'grouped', matchedCount:scored.length, groups,
+        message:'三波与五波场次分别排名。'};
+    }
+    const result = scoreResult(spec, scored, scope, tags);
+    if (formats.length === 2 && result.kind === 'aggregate') {
+      // Totals and means still cover the entire query. Split only the records.
+      const best = formats.map(({label, entries}) => {
+        const winner = entries.reduce((a,b) => a.value > b.value ||
+          (a.value === b.value && compareJobsNewestFirst(a.job,b.job) < 0) ? a : b);
+        return {label, job:winner.job, displayValue:formatValue(winner.value, spec.metric, winner.job)};
+      });
+      Object.assign(result.summary, {best, bestJob:null, bestDisplayValue:null, minDisplay:null, maxDisplay:null});
+    }
+    return result;
+  }
+
+  function scoreResult(spec, scored, scope, tags) {
     // MAX / MIN
     if (spec.operation === 'max' || spec.operation === 'min') {
       const isMax = spec.operation === 'max';
@@ -1886,8 +1988,7 @@ window.SalmonSearchEngine = (() => {
         status: 'ok',
         kind: 'ranking',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: scored.length,
         items,
         tieCount: items.length,
@@ -1955,8 +2056,7 @@ window.SalmonSearchEngine = (() => {
         status: 'ok',
         kind: 'ranking',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: scored.length,
         items,
         tieCount,
@@ -2002,8 +2102,7 @@ window.SalmonSearchEngine = (() => {
         status: 'ok',
         kind: 'aggregate',
         spec,
-        totalCandidateJobs,
-        excludedCount,
+        ...scope,
         matchedCount: scored.length,
         items: [],
         tieCount: 0,
@@ -2043,8 +2142,7 @@ window.SalmonSearchEngine = (() => {
       status: 'unrecognized',
       kind: 'empty',
       spec,
-      totalCandidateJobs,
-      excludedCount,
+      ...scope,
       matchedCount: 0,
       items: [],
       tieCount: 0,
