@@ -57,6 +57,13 @@ window.SalmonSearchEngine = (() => {
     'scales.total': Object.freeze({ key: 'scales.total', label: '总鳞片', unit: '片', summable: true })
   });
 
+  // The same names are used for parsing, completion and matching saved jobs.
+  function withGameNames(names) {
+    const terms = window.SalmonLocaleCatalog?.terms ?? {};
+    return Object.freeze(Object.fromEntries(Object.entries(names).map(([name, aliases]) =>
+      [name, [...new Set([...aliases, ...(terms[name] ?? [])])]])));
+  }
+
   const ALIASES = Object.freeze({
     rules: Object.freeze({
       BIG_RUN: ['大型跑', '大跑', 'big run', 'bigrun', 'ビッグラン'],
@@ -65,16 +72,62 @@ window.SalmonSearchEngine = (() => {
     weaponFamilies: Object.freeze({
       '滚筒': ['滚筒', '滾筒', 'roller', 'rollers', 'ローラー']
     }),
-    bosses: Object.freeze({
-      '垫肩飞鱼': ['垫肩飞鱼', '墊肩飛魚', '垃圾桶', '导弹', '飞鱼', '肩垫', 'flyfish', 'カタパッド'],
-      '高塔鱼': ['高塔鱼', '高塔魚', '铁塔', '高塔', '激光塔', 'stinger', 'タワー'],
+    weapons: withGameNames({
+      '.52加仑': ['52加仑', '52', '.52'], '.96加仑': ['96加仑', '96', '.96'],
+      '专业模型枪MG': ['银喷', '銀噴', '银模'], '喷射清洁枪': ['长枪', '长清洁', 'jet'],
+      'N-ZAP85': ['黑zap', '灰zap', 'zap', 'nzap'], '窄域标记枪': ['窄域', '针管', '針管'],
+      '斯普拉射击枪': ['小绿', '小綠', '小黄', '小黃', '小绿枪', '小綠槍', 'sshot'],
+      '新叶射击枪': ['新叶', '新葉', '若叶', '若葉'], '太空射击枪': ['太空枪', '太空槍', 'nova'],
+      '顶尖射击枪': ['顶尖', '頂尖', '精英枪', '精英槍'], '广域标记枪': ['广域', '廣域', '喇叭枪'],
+      'H3卷管枪': ['h3', '重管'], 'L3卷管枪': ['l3', '轻管'], '开瓶喷泉枪': ['开瓶', '開瓶', '香槟', '香檳'],
+      '宽滚筒': ['宽滚', '寬滾', '宽刷', '寬刷'], '碳纤维滚筒': ['碳滚', '碳滾', '碳刷', '轻刷', '輕刷'],
+      '电动马达滚筒': ['重滚', '重滾', '重刷', '大滚', '大滾', '马达', '馬達', '钢刷', '鋼刷', 'dynamo'],
+      '可变式滚筒': ['变滚', '變滾', '变刷', '變刷', '钢笔', '鋼筆'],
+      '斯普拉滚筒': ['中刷', '中滚', '中滾', '绿滚', '綠滾', '普通滚筒'],
+      '14式竹筒枪·甲': ['竹筒', '竹子', '竹狙'], '鱿快洁α': ['鱿快洁', '魷快潔', '洗洁精', '短狙'],
+      '公升4K': ['4k', '四开', '四開', '公升', '重狙'], '高压油管枪': ['水管', '油管', '水管狙'],
+      'R-PEN/5H': ['铅笔', '鉛筆', '铅笔狙', 'rpen', '5h'], '斯普拉蓄力狙击枪': ['绿狙', '綠狙', '中狙', '斯普拉狙击枪'],
+      '满溢泡澡泼桶': ['泡澡桶', '泡泡桶', '浴缸', '澡盆', '泡澡'], '墨瀑淋': ['双管桶', '雙管桶', '双桶'],
+      '爆炸泼桶': ['爆炸桶', '爆桶', '重桶', '火箭桶'], '飞溅泼桶': ['红桶', '紅桶', '普通桶'],
+      '回旋泼桶': ['洗衣机', '洗衣機', '洗衣桶'], '洗笔桶': ['绿桶', '綠桶', '三角桶'],
+      '圆珠笔': ['圆珠', '圓珠', '圆笔'], '审查者': ['审查', '審查', '铅笔加特林'],
+      '桶装旋转枪': ['中加', '中加特林', '桶装'], '消防栓旋转枪': ['消防栓', '重加', '重加特林'],
+      '斯普拉旋转枪': ['轻加', '輕加', '小加', '轻加特林'], '鹦鹉螺号47': ['鹦鹉螺', '鸚鵡螺', '螺号'],
+      '溅镀枪': ['牙刷', '牙刷双', '红双', '紅雙'], '四重弹跳手枪 黑': ['四滑', '黑四', '四滑双'],
+      '灭熄FF': ['灭熄', '滅熄', 'ff双'], '双重清洁枪': ['双清', '雙清', '红双枪'],
+      '开尔文525': ['开尔文', '開爾文', '525'], '斯普拉机动枪': ['绿双', '綠雙', '中双', '中雙'],
+      '24式可替换伞·甲': ['24伞', '24傘', '替换伞'], '遮阳防空伞': ['中伞', '中傘', '遮阳伞'],
+      '露营防空伞': ['重伞', '重傘', '露营伞', '露營傘', '大伞', '大傘'], '特工配件': ['特工伞', '特工傘', '间谍伞', '轻伞'],
+      '火热爆破枪': ['热泡', '熱泡', '热爆'], '冲涂爆破枪': ['蜡笔', '蠟筆', '蜡笔泡'],
+      '新星爆破枪': ['新星', '白泡', '月亮泡'], '远距爆破枪': ['长泡', '長泡', '远泡'],
+      '快速爆破枪': ['快泡', '速泡'], '快速爆破枪 精英': ['精英泡', '长快泡', '長快泡'],
+      'S-BLAST92': ['s爆', 's泡', 'sblast', 's-blast'],
+      '巴勃罗': ['小笔刷', '小筆刷', '毛笔', '毛筆'], '北斋': ['大笔刷', '大筆刷', '北斋刷'], '文森': ['文森刷', '重笔刷'],
+      'LACT-450': ['小弓', '轻弓', '輕弓', 'lact'], '三发猎鱼弓': ['三弓', '三发弓', '三發弓', '中弓'],
+      '邦普V': ['邦普', '重弓', '五弓', '五发弓'], '巨齿刮水刀 薄荷': ['薄荷', '薄荷刀', '牙膏', '巨齿刀'],
+      '工作刮水刀': ['电锯', '電鋸', '重刀', '工作刀'], '雨刷刮水刀': ['雨刷', '轻刀', '輕刀', '雨刷刀'],
+      '熊先生印章猎鱼弓': ['熊弓'], '熊先生印章防空伞': ['熊伞', '熊傘', '熊先生印章防爆伞'],
+      '熊先生印章爆破枪': ['熊炮', '熊爆', '熊泡'], '熊先生印章狙击枪': ['熊狙', '熊蓄'],
+      '熊先生印章泼桶': ['熊桶', '熊泼', '熊潑'], '熊先生印章刮水刀': ['熊刀', '熊刮'],
+      '熊先生印章机动枪': ['熊双', '熊雙', '熊机动', '熊機動'], '熊先生印章滚筒': ['熊滚', '熊滾', '熊刷']
+    }),
+    specials: withGameNames({
+      '三重龙卷风': ['三重龙卷', '三重龍捲', '三重导弹'], '喇叭镭射5.1ch': ['喇叭', '小喇叭', '5.1ch'],
+      '喷射背包': ['背包', '喷背', '噴背'], '帝王鱿鱼': ['帝王', '大王乌贼', '大王烏賊'],
+      '弹跳声呐': ['声呐', '声纳', '聲納', '音波'], '终极着陆': ['砸地', '落地', '超级跳砸'],
+      '螃蟹坦克': ['螃蟹', '蟹坦'], '赞气弹': ['赞气', '讚氣', '元气弹', '元氣彈'],
+      '鲨鱼坐骑': ['鲨鱼车', '鯊魚車', '鲨车', '鯊車', '鲨鱼滑板']
+    }),
+    bosses: withGameNames({
+      '垫肩飞鱼': ['垫肩飞鱼', '墊肩飛魚', '垫肩', '墊肩', '垃圾桶', '导弹', '導彈', '飞鱼', '飛魚', '肩垫', 'flyfish', 'カタパッド'],
+      '高塔鱼': ['高塔鱼', '高塔魚', '铁塔', '高塔', '激光塔', '塔', 'stinger', 'タワー'],
       '铁球鱼': ['铁球鱼', '鐵球魚', '铁球', '大炮', '炮手', 'big shot', 'bigshot', 'テッキュウ'],
       '炸弹鱼': ['炸弹鱼', '炸彈魚', '大绿帽', '绿帽', '炸弹', '爆弹', '爆彈', 'steelhead', 'バクダン'],
-      '蛇鱼': ['蛇鱼', '蛇魚', '长蛇', '大蛇', '钢蛇', '鋼蛇', 'steel eel', 'steeleel', 'ヘビ'],
+      '蛇鱼': ['蛇鱼', '蛇魚', '长蛇', '大蛇', '钢蛇', '鋼蛇', '蛇', 'steel eel', 'steeleel', 'ヘビ'],
       '铁板鱼': ['铁板鱼', '鐵板魚', '铁板', '鐵板', '小车', '小車', '铲车', '鏟車', 'scrapper', 'テッパン'],
       '鼹鼠鱼': ['鼹鼠鱼', '鼴鼠魚', '鼹鼠', '鼴鼠', '地鼠', '鲨鱼嘴', '大嘴', 'maws', 'モグラ'],
       '蝙蝠鱼': ['蝙蝠鱼', '蝙蝠魚', '蝙蝠', '雨伞', '雨傘', 'drizzler', 'コウモリ'],
-      '柱鱼': ['柱鱼', '柱魚', '柱子', '电线杆', '電線桿', '旋转柱', 'fish stick', 'fishstick', 'ハシラ'],
+      '柱鱼': ['柱鱼', '柱魚', '柱子', '电线杆', '電線桿', '旋转柱', '鱼棒', '魚棒', '柱', 'fish stick', 'fishstick', 'ハシラ'],
       '潜水鱼': ['潜水鱼', '潛水魚', '潜水', '潛水', '海豚', '圈圈', '画圈', '畫圈', 'flipper-flopper', 'flipper', 'ダイバー'],
       '锅盖鱼': ['锅盖鱼', '鍋蓋魚', '锅盖', '鍋蓋', '飞碟', '飛碟', 'ufo', "slammin' lid", 'slammin lid', 'ナベブタ'],
       '金鲑鱼': ['金鲑鱼', '金鮭魚', '金鱼', '金魚', 'goldie', 'キンシャケ'],
@@ -82,7 +135,7 @@ window.SalmonSearchEngine = (() => {
       '泥鲑鱼': ['泥鲑鱼', '泥鮭魚', '泥鱼', '泥魚', '泥巴', 'mudmouth', 'ドロシャケ'],
       '直升机鲑鱼': ['直升机鲑鱼', '直升機鮭魚', '直升机', '直升機', 'chinook', 'シャケコプター']
     }),
-    kings: Object.freeze({
+    kings: withGameNames({
       '横纲': ['横纲', '橫綱', '胖子', '相扑', '相撲', 'cohozuna', 'ヨコヅナ'],
       '辰龙': ['辰龙', '辰龍', '飞龙', '飛龍', '长龙', '長龍', 'horrorboros', 'タツ'],
       '巨颚': ['巨颚', '巨顎', '大颚', '大顎', '巨鳄', '巨鱷', '大白鲨', '大白鯊', 'megalodontia', 'ジョー'],
@@ -115,6 +168,11 @@ window.SalmonSearchEngine = (() => {
     })
   });
 
+  const ENTITY_NAMES = {
+    weapon: ALIASES.weapons, special: ALIASES.specials, family: ALIASES.weaponFamilies,
+    boss: ALIASES.bosses, king: ALIASES.kings
+  };
+
   const QUICK_QUERIES = Object.freeze([
     '我杀怪最多的是哪一场',
     '个人单场搬蛋纪录',
@@ -138,22 +196,6 @@ window.SalmonSearchEngine = (() => {
     { rank: 8, canonical: '传说', aliases: ['传说', '傳說', 'eggsecutive vp', 'evp', 'でんせつ'] }
   ];
 
-  const GRIZZCO_SHORTHANDS = [
-    { alias: '熊弓', keywords: ['弓'], canonical: '熊先生印章猎鱼弓' },
-    { alias: '熊伞', keywords: ['伞', '傘'], canonical: '熊先生印章防爆伞' },
-    { alias: '熊炮', keywords: ['爆破'], canonical: '熊先生印章爆破枪' },
-    { alias: '熊爆', keywords: ['爆破'], canonical: '熊先生印章爆破枪' },
-    { alias: '熊狙', keywords: ['狙击', '狙擊'], canonical: '熊先生印章狙击枪' },
-    { alias: '熊蓄', keywords: ['狙击', '狙擊'], canonical: '熊先生印章狙击枪' },
-    { alias: '熊桶', keywords: ['泼桶', '潑桶'], canonical: '熊先生印章泼桶' },
-    { alias: '熊泼', keywords: ['泼桶', '潑桶'], canonical: '熊先生印章泼桶' },
-    { alias: '熊刀', keywords: ['刮水刀'], canonical: '熊先生印章刮水刀' },
-    { alias: '熊刮', keywords: ['刮水刀'], canonical: '熊先生印章刮水刀' },
-    { alias: '熊双', keywords: ['机动', '機動'], canonical: '熊先生印章机动枪' },
-    { alias: '熊机动', keywords: ['机动', '機動'], canonical: '熊先生印章机动枪' },
-    { alias: '熊滚', keywords: ['滚筒', '滾筒'], canonical: '熊先生印章滚筒' },
-    { alias: '熊刷', keywords: ['滚筒', '滾筒'], canonical: '熊先生印章滚筒' }
-  ];
 
   const DUAL_BOSS_TO_EVENT = Object.freeze({
     '烤架鱼': '烤架鱼进发',
@@ -225,17 +267,18 @@ window.SalmonSearchEngine = (() => {
     return entries;
   }
 
+  const aliasIndices = new WeakMap();
   function resolveCanonical(value, map) {
     if (!value) return null;
-    const target = normalize(value).trim();
-    if (!target) return null;
-    for (const [canonical, list] of Object.entries(map)) {
-      if (normalize(canonical) === target) return canonical;
-      for (const alias of list) {
-        if (normalize(alias) === target) return canonical;
+    let index = aliasIndices.get(map);
+    if (!index) {
+      index = new Map();
+      for (const [canonical, aliases] of Object.entries(map)) {
+        for (const name of [canonical, ...aliases]) index.set(normalize(name), canonical);
       }
+      aliasIndices.set(map, index);
     }
-    return null;
+    return index.get(normalize(value).trim()) ?? null;
   }
 
   function matchesEntity(actual, expected, map) {
@@ -343,13 +386,9 @@ window.SalmonSearchEngine = (() => {
 
   function matchesWeaponName(actual, expected) {
     if (!actual || !expected) return false;
-    const a = normalize(actual).trim();
-    const e = normalize(expected).trim();
-    if (!a || !e) return false;
     const family = ALIASES.weaponFamilies[expected];
-    if (Array.isArray(family)) return family.some(alias => a.includes(alias));
-    if (a === e) return true;
-    return a.includes(e);
+    if (Array.isArray(family)) return family.some(alias => normalize(actual).includes(alias));
+    return matchesEntity(actual, expected, ALIASES.weapons);
   }
 
   function extractDynamicEntities(data) {
@@ -387,14 +426,79 @@ window.SalmonSearchEngine = (() => {
       }
     }
     const sortDesc = set => [...set].sort((a, b) => normalize(b).length - normalize(a).length || a.localeCompare(b));
+    const dynamic = {weapon: weapons, special: specials, boss: bosses, king: kings};
+    const words = {};
+    for (const [type, aliases] of Object.entries(ENTITY_NAMES)) {
+      words[type] = buildAliasEntries(aliases, dynamic[type]).map(entry => ({...entry, type}));
+    }
+    const tokens = Object.values(words).flat().sort((a,b) => b.norm.length - a.norm.length);
     return {
       stages: sortDesc(stages),
-      bosses: sortDesc(bosses),
-      kings: sortDesc(kings),
-      weapons: sortDesc(weapons),
-      specials: sortDesc(specials),
+      words,
+      tokens,
+      equipment: tokens.filter(t => ['weapon', 'special', 'family'].includes(t.type)),
+      maxLength: tokens.reduce((n,t) => Math.max(n, t.norm.length), 0),
       teammates: sortDesc(teammates)
     };
+  }
+
+  // A sync or import replaces the snapshot. Never scan the job history for
+  // every keystroke, and never put player names into the completion menu.
+  const vocabularies = new WeakMap();
+  const noJobs = [];
+  function vocabulary(data) {
+    const jobs = Array.isArray(data?.jobs) ? data.jobs : noJobs;
+    let index = vocabularies.get(jobs);
+    if (!index || index.count !== jobs.length) {
+      index = {...extractDynamicEntities(data), count: jobs.length};
+      vocabularies.set(jobs, index);
+    }
+    return index;
+  }
+
+  function suggestion({type, canonical, alias}, start, end) {
+    const names = ENTITY_NAMES[type];
+    const localized = window.SalmonI18n?.t(canonical) ?? canonical;
+    // Only insert text the parser can round-trip. Imported names may not be
+    // translated, and UI translation can also match substrings of custom names.
+    const insertText = resolveCanonical(localized, names) === canonical ? localized : canonical;
+    let hint = '';
+    if (normalize(alias) !== normalize(insertText)) hint = alias;
+    else if (insertText === canonical && Object.hasOwn(names, canonical)) {
+      const official = window.SalmonLocaleCatalog?.terms?.[canonical] ?? [];
+      hint = names[canonical].find(s => s !== canonical && !official.includes(s)) ?? '';
+    }
+    return {type, canonical, insertText, alias: hint, start, end};
+  }
+
+  function suggest(text = '', data, caret = text.length) {
+    if (!caret || !text) return [];
+    const {tokens, maxLength} = vocabulary(data);
+    const left = text.slice(0, caret);
+    if (/(?:最高|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
+    // Match the longest suffix up to the caret. Indices refer to the original
+    // input, even when the lookup key is normalized (e.g. full-width ４Ｋ).
+    for (let start = Math.max(0, caret - maxLength); start < caret; start++) {
+      const key = normalize(left.slice(start));
+      if (/^\s/.test(key) || (isAsciiAlnum(key[0]) && isAsciiAlnum(normalize(left[start-1])))) continue;
+      const found = new Map();
+      let end = caret;
+      for (const token of tokens) {
+        const {type, canonical, norm, alias} = token;
+        const pos = norm.indexOf(key);
+        if (pos < 0 || (pos > 0 && key.length === 1 && !/[枪刷滚桶弓伞刀狙鱼]/.test(key))) continue;
+        if (pos === 0 && norm.length > key.length && normalize(text.slice(start,start+norm.length)) === norm) {
+          end = Math.max(end, start + norm.length);
+        }
+        const score = norm === key ? 0 : pos > 0 ? 3 : alias === canonical ? 1 : 2;
+        const id = type + ':' + canonical;
+        if (!found.has(id) || found.get(id).score > score) found.set(id, {...token, score});
+      }
+      if (!found.size) continue;
+      return [...found.values()].sort((a,b) => a.score - b.score || a.canonical.localeCompare(b.canonical,'zh-CN'))
+        .slice(0,12).map(token => suggestion(token, start, end));
+    }
+    return [];
   }
 
   function hasAnyFilter(filters) {
@@ -510,7 +614,7 @@ window.SalmonSearchEngine = (() => {
       return m;
     };
 
-    const dyn = extractDynamicEntities(data);
+    const dyn = vocabulary(data);
 
     // 1. Scope
     if (matchRegex(/(?:当前排班|目前排班|本次排班|本排班|这一期|本期|这期|本轮|今シフト|このシフト|現在のシフト|(?:current|this)\s*shift)/, m => `scope:${m[0]}`)) {
@@ -580,45 +684,16 @@ window.SalmonSearchEngine = (() => {
       }
     }
 
-    // 5. Dynamic Specials & Weapons (longest first so "三重龙卷风" beats "龙卷风")
-    for (const sp of dyn.specials) {
-      const hit = findToken(remaining, normalize(sp));
-      if (hit) {
-        spec.filters.special = sp;
-        mark(hit.start, hit.end, `special:${sp}`);
-        break;
-      }
-    }
-    for (const wp of dyn.weapons) {
-      const hit = findToken(remaining, normalize(wp));
-      if (hit) {
-        spec.filters.weapon = wp;
-        mark(hit.start, hit.end, `weapon:${wp}`);
-        break;
-      }
-    }
-    if (!spec.filters.weapon) {
-      for (const g of GRIZZCO_SHORTHANDS) {
-        const hit = findToken(remaining, normalize(g.alias));
-        if (hit) {
-          const foundInData = dyn.weapons.find(w =>
-            w.includes('熊先生') && g.keywords.some(kw => w.includes(kw))
-          );
-          spec.filters.weapon = foundInData || g.canonical;
-          mark(hit.start, hit.end, `weapon:${spec.filters.weapon}`);
-          break;
-        }
-      }
-    }
-
-    if (!spec.filters.weapon) {
-      for (const entry of buildAliasEntries(ALIASES.weaponFamilies)) {
-        const hit = findToken(remaining, entry.norm);
-        if (!hit) continue;
-        spec.filters.weapon = entry.canonical;
-        mark(hit.start, hit.end, 'weapon:' + entry.canonical);
-        break;
-      }
+    // Longest first across both slots: 喇叭枪 is a main, 喇叭 is a special.
+    for (const entry of dyn.equipment) {
+      const filter = entry.type === 'family' ? 'weapon' : entry.type;
+      if (spec.filters[filter]) continue;
+      const hit = findToken(remaining, entry.norm);
+      if (!hit) continue;
+      if (/^\.?\d+$/.test(entry.norm) && /^\s*(?:%|场|局|名|次|个|只|颗|分)/.test(remaining.slice(hit.end))) continue;
+      spec.filters[filter] = entry.canonical;
+      mark(hit.start, hit.end, filter + ':' + entry.canonical);
+      if (spec.filters.special && spec.filters.weapon) break;
     }
 
     // 6. Stages (alias + dynamic, longest first)
@@ -644,7 +719,7 @@ window.SalmonSearchEngine = (() => {
     }
 
     // 8. Bosses (alias + dynamic, longest first, with boss vs event disambiguation)
-    const bossEntries = buildAliasEntries(ALIASES.bosses, dyn.bosses);
+    const bossEntries = dyn.words.boss;
     const hasKillVerbInNorm = /(?:击杀|擊殺|杀怪|杀敌|打倒|击倒|擊倒|讨伐|討伐|消灭|干掉|处理|清怪|清|杀|kill|kills|defeat)/.test(norm);
     const hasEventCueInNorm = /(?:进发|来袭|喷发|寻找|事件|胜率|通过率|通关率|过关率|成功率|波次|几波|event)/.test(norm);
     let bossHit;
@@ -665,7 +740,7 @@ window.SalmonSearchEngine = (() => {
     }
 
     // 9. Kings
-    const kingEntries = buildAliasEntries(ALIASES.kings, dyn.kings);
+    const kingEntries = dyn.words.king;
     let kingHit;
     for (const entry of kingEntries) {
       const hit = findToken(remaining, entry.norm);
@@ -1012,7 +1087,7 @@ window.SalmonSearchEngine = (() => {
     }
     if (filters.special) {
       const me = getMe(job);
-      if (!me?.special || !matchesWeaponName(me.special.name, filters.special)) return false;
+      if (!me?.special || !matchesEntity(me.special.name, filters.special, ALIASES.specials)) return false;
     }
     if (filters.boss) {
       const bosses = Array.isArray(job.bosses) ? job.bosses : [];
@@ -1569,6 +1644,7 @@ window.SalmonSearchEngine = (() => {
     ALIASES,
     QUICK_QUERIES,
     quickQueries,
+    suggest,
     describeSpec,
     parseQuery,
     executeQuery,

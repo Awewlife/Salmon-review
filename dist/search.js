@@ -289,6 +289,101 @@ window.SalmonSearch = (() => {
 
   let wiredDialog = null;
   let chipSelection = null;
+  let completion = null;
+
+  function bindCompletion(dialog) {
+    const input = dialog.querySelector('#search-input');
+    const menu = dialog.querySelector('.search-completion');
+    const list = dialog.querySelector('#search-options');
+    if (!input || !menu || !list) return null;
+    const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼'};
+    let items = [], active = 0, composing = false;
+
+    function dismiss() {
+      if (menu.hidden) return false;
+      menu.hidden = true;
+      items = [];
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      list.replaceChildren();
+      return true;
+    }
+
+    function select(index) {
+      list.children[active]?.setAttribute('aria-selected', 'false');
+      active = (index + items.length) % items.length;
+      const row = list.children[active];
+      row.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', row.id);
+      // Scroll only the list, not the search dialog or the underlying page.
+      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+      else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+      }
+    }
+
+    function update() {
+      dismiss();
+      if (composing || input.selectionStart !== input.selectionEnd || document.activeElement !== input) return;
+      items = window.SalmonSearchEngine?.suggest(input.value, window.SALMON_DATA, input.selectionStart) ?? [];
+      if (!items.length) return;
+      list.innerHTML = items.map((item, index) =>
+        `<div class="search-option" id="search-option-${index}" role="option" data-index="${index}" aria-selected="false">`
+        + `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`
+        + (item.alias ? `<span class="search-option-alias" translate="no">${esc(item.alias)}</span>` : '')
+        + `<span class="search-option-type">${labels[item.type]}</span></div>`
+      ).join('');
+      menu.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      select(0);
+    }
+
+    function accept(index) {
+      const item = items[index];
+      if (!item) return;
+      chipSelection = null;
+      input.setRangeText(item.insertText, item.start, item.end, 'end');
+      dismiss();
+      input.focus({preventScroll:true});
+    }
+
+    input.addEventListener('compositionstart', () => { composing = true; dismiss(); });
+    input.addEventListener('compositionend', () => { composing = false; update(); });
+    input.addEventListener('input', e => { if (!e.isComposing) update(); });
+    input.addEventListener('click', update);
+    input.addEventListener('blur', dismiss);
+    input.addEventListener('keyup', e => {
+      if (!e.isComposing && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) update();
+    });
+    input.addEventListener('keydown', e => {
+      if (!items.length || composing || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dismiss();
+      } else if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+        dismiss();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        select(active + (e.key === 'ArrowDown' ? 1 : -1));
+      } else if (e.key === 'Tab' || e.key === 'Enter') {
+        const item = items[active];
+        if (e.key === 'Enter' && input.value.slice(item.start, item.end) === item.insertText) {
+          dismiss(); // An already complete name should submit normally.
+          return;
+        }
+        e.preventDefault();
+        accept(active);
+      }
+    });
+    // Keep focus and the original selection range when clicking a suggestion.
+    list.addEventListener('mousedown', e => e.preventDefault());
+    list.addEventListener('click', e => {
+      const row = e.target.closest('[role="option"]');
+      if (row) accept(Number(row.dataset.index));
+    });
+    dialog.addEventListener('close', () => { composing = false; dismiss(); });
+    return { dismiss, isComposing: () => composing };
+  }
 
   function ensureDialogContent(dialog) {
     const chipsHtml = renderChipsMarkup(getQuickQueries());
@@ -299,8 +394,11 @@ window.SalmonSearch = (() => {
         + `</header>`
         + `<div class="search-body">`
         + `<form id="search-form" class="search-form" role="search">`
-        + `<input id="search-input" type="search" placeholder="试试问：我杀怪最多的是哪一场、杀垫肩飞鱼最多、漂浮落难船胜率…" autocomplete="off" aria-label="输入搜索问题">`
+        + `<input id="search-input" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-options" placeholder="输入武器或怪物名称、俗称，例如「用熊滚杀垃圾桶最多」" autocomplete="off" aria-label="输入搜索问题">`
         + `<button type="submit" class="button primary">搜索</button>`
+        + `<div class="search-completion" hidden>`
+        + `<div id="search-options" role="listbox" aria-label="名称补全"></div>`
+        + `<div class="search-option-help"><span>↑ ↓ 选择</span><span>Tab / Enter 补全</span><span>Esc 收起</span></div></div>`
         + `</form>`
         + `<div class="search-chips" role="group" aria-label="快捷示例问题">${chipsHtml}</div>`
         + `<div id="search-results" aria-live="polite">${renderInitialGuide()}</div>`
@@ -312,11 +410,13 @@ window.SalmonSearch = (() => {
 
     if (wiredDialog !== dialog) {
       wiredDialog = dialog;
+      completion = bindCompletion(dialog);
 
       dialog.addEventListener('submit', e => {
         const form = findClosest(e.target, '#search-form', 'id');
         if (!form && e.target?.id !== 'search-form') return;
         e.preventDefault();
+        if (completion?.isComposing()) return;
         const input = dialog.querySelector('#search-input');
         run(input ? input.value : '');
       });
@@ -348,12 +448,13 @@ window.SalmonSearch = (() => {
 
       dialog.addEventListener('cancel', e => {
         e.preventDefault();
-        close();
+        if (!completion?.isComposing() && !completion?.dismiss()) close();
       });
     }
   }
 
   function run(rawText) {
+    completion?.dismiss();
     const text = String(rawText ?? '').trim();
     if (text !== chipSelection?.label) chipSelection = null;
     const dialog = getDialog();
@@ -432,6 +533,7 @@ window.SalmonSearch = (() => {
   }
 
   function close() {
+    completion?.dismiss();
     const dialog = getDialog();
     if (!dialog || !isDialogOpen(dialog)) return;
     if (typeof dialog.close === 'function' && dialog.open) {
@@ -443,7 +545,7 @@ window.SalmonSearch = (() => {
   }
 
   document.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.isComposing || anotherDialogOpen()) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || completion?.isComposing() || anotherDialogOpen()) return;
     const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'k') {
       e.preventDefault();
@@ -467,6 +569,7 @@ window.SalmonSearch = (() => {
   });
 
   window.addEventListener('salmon-language-change', () => {
+    completion?.dismiss();
     const input = getDialog()?.querySelector('#search-input');
     if (!chipSelection || !input || input.value !== chipSelection.label) return;
     chipSelection.label = window.SalmonI18n.t(chipSelection.query);
