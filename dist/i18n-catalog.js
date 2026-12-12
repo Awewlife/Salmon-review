@@ -1,6 +1,10 @@
 // UI translations authored for Salmon Review. Game-name sources: docs/LOCALIZATION.md.
 window.SalmonLocaleCatalog={
   "messages": {
+    "在总览按日期、排班、地图、武器和怪物搜索战绩，检索说明和补全支持俗称。": ["在總覽按日期、排班、地圖、武器和鮭魚搜尋戰績，檢索說明和補全支援俗稱。","Search by date, shift, stage, weapon or Salmonid in the overview. The guide and suggestions support nicknames.","概要から日付、シフト、ステージ、ブキ、シャケで検索できます。検索ガイドと入力候補は通称にも対応しています。"],
+    "输入 @ 查队友数据、对比同场表现，或查看最常一起打工的队友。": ["輸入 @ 查隊友資料、比較同場表現，或查看最常一起打工的隊友。","Type @ to look up a teammate, compare shared jobs or find your most frequent teammates.","@ で仲間の成績を調べ、同じバイトでの成績を比較できます。よく一緒に遊ぶ仲間も確認できます。"],
+    "大型跑和团队打工竞赛纳入统计。三波和五波对局的单场搬蛋与击杀纪录分开排名。": ["大型跑和團隊打工競賽納入統計。三波和五波對局的單場搬蛋與擊殺紀錄分開排名。","Big Run and Eggstra Work are included. Golden Egg and splat records have separate rankings for three- and five-wave jobs.","ビッグランとバイトチームコンテストに対応しました。金イクラ納品数とオオモノ撃破数の記録は3WAVEと5WAVEで別々に集計します。"],
+    "按类别查武器时可查看实际配发波次，击杀数按整场统计。": ["按類別查武器時可查看實際配發波次，擊殺數按整場統計。","Search by weapon class to see the waves you received each weapon. Splat counts cover the entire job.","ブキ種で検索すると、支給されたWAVEを確認できます。撃破数はバイト全体の合計です。"],
     "搜索全部战绩": ["搜尋全部戰績", "Search all jobs", "全バイトを検索"],
     "搜索战绩": ["搜尋戰績", "Search jobs", "バイト履歴を検索"],
     "团队打工竞赛": ["團隊打工競賽", "Eggstra Work", "バイトチームコンテスト"],
