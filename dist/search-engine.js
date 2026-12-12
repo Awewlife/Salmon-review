@@ -694,7 +694,6 @@ window.SalmonSearchEngine = (() => {
     return {
       words,
       tokens,
-      equipment: tokens.filter(t => t.type === 'weapon' || t.type === 'special'),
       maxLength: tokens.reduce((n,t) => Math.max(n, t.norm.length), 0),
       people: indexPlayers(players),
       stageCounts, bossCounts, hasFlyfish
@@ -1216,12 +1215,16 @@ window.SalmonSearchEngine = (() => {
       }
     }
 
-    // Longest first across both slots: 喇叭枪 is a main, 喇叭 is a special.
-    for (const entry of dyn.equipment) {
+    // Match longer names first across slots and across entity types. Reserve
+    // e.g. 大绿帽 for the boss pass without hiding a separate 大绿 elsewhere.
+    let equipmentText = remaining;
+    for (const entry of dyn.tokens) {
       const filter = entry.type;
-      if (spec.filters[filter]) continue;
-      const hit = findToken(remaining, entry.norm);
+      if (filter === 'family' || spec.filters[filter]) continue;
+      const hit = findToken(equipmentText, entry.norm);
       if (!hit) continue;
+      equipmentText = consumeSpan(equipmentText, hit.start, hit.end);
+      if (filter !== 'weapon' && filter !== 'special') continue;
       if (/^\.?\d+$/.test(entry.norm) &&
           (/^\s*(?:%|场(?!次)|局|名|次|个|只|颗|分)/.test(remaining.slice(hit.end)) ||
            /(?:前|倒数|第|top)\s*$/.test(remaining.slice(0,hit.start)))) continue;

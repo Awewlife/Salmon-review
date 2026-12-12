@@ -976,6 +976,13 @@ test('preferred slang is consistent between the guide, suggestions and typed sea
       assert.equal(e.parseQuery(alias+'胜率',d).filters[type],name,alias);
     }
   }
+  const custom = createEngine({aliases:'炸弹鱼=大绿帽、绿帽'});
+  assert.equal(custom.parseQuery('击倒大绿帽最多',d).filters.weapon,null);
+  for (const q of ['用大绿击倒大绿帽最多','击倒大绿帽最多的场次用大绿']) {
+    const f = custom.parseQuery(q,d).filters;
+    assert.equal(f.boss,'炸弹鱼');
+    assert.equal(f.weapon,'太空射击枪');
+  }
   assert.equal(e.parseQuery('紅雙胜率',d).filters.weapon,'双重清洁枪');
   assert.ok(!e.suggest('红双',d).some(item=>item.canonical==='溅镀枪'));
   assert.equal(e.parseQuery('三弓',d).filters.weapon,null);
