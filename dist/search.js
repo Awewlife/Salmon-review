@@ -84,11 +84,46 @@ window.SalmonSearch = (() => {
     return parts;
   }
 
+  function renderWeaponScope(spec) {
+    const {weapon, special} = spec?.filters ?? {};
+    if (!weapon && !special) return '';
+    const mate = spec.subject === 'teammate';
+    const lines = [];
+    if (weapon) {
+      lines.push(mate
+        ? `只看该队友至少有一波拿到「${weapon}」的对局，含头目加赛。仅列在排班武器表中不计。`
+        : `只看你至少有一波拿到「${weapon}」的对局，含头目加赛。仅列在排班武器表中不计。`);
+    }
+    if (special) {
+      lines.push(mate
+        ? `按该队友获配的特殊武器「${special}」筛选，无需实际发动。`
+        : `按你获配的特殊武器「${special}」筛选，无需实际发动。`);
+    }
+    const label = spec.subject === 'compare' ? '对比场次' : '筛选场次';
+    return `<div class="search-weapon-scope" role="note">`
+      + `<strong>${label}</strong><div>${lines.map(line=>`<span>${esc(line)}</span>`).join('')}</div>`
+      + `<strong>整场统计</strong><div>NSO 只提供整场击杀数，无法按波次或具体武器拆分。</div></div>`;
+  }
+
+  function renderWeaponWaves(job, spec) {
+    if (!spec?.filters?.weapon) return '';
+    const slots = window.SalmonSearchEngine.weaponAssignments(job, spec);
+    const labels = slots.map(({wave, extra, name}) => {
+      if (!wave) return `分配到「${name}」`;
+      return extra ? `头目加赛拿到「${name}」` : `第 ${wave} 波拿到「${name}」`;
+    });
+    return `<div class="search-weapon-waves">${[...new Set(labels)].map(text=>`<span>${esc(text)}</span>`).join('')}</div>`;
+  }
+
   function renderJobCard(job, options = {}) {
     if (!job || !job.id) return '';
     const rankLabel = options.rankLabel ?? '';
     const tied = Boolean(options.tied);
     const displayValue = options.displayValue ?? '';
+    const {spec} = options;
+    const wholeJob = (spec?.filters?.weapon || spec?.filters?.special) && !options.compact &&
+      !['count','win_rate'].includes(spec.operation) &&
+      ['me.kills','team.kills','boss.me','boss.team'].includes(spec.metric?.key);
     const secondary = options.secondary ? [options.secondary] : defaultSecondary(job);
     const compact = Boolean(options.compact);
     return `<a class="search-result-card${compact ? ' is-compact' : ''}" href="#${esc(job.id)}" data-search-job="${esc(job.id)}">`
@@ -98,8 +133,10 @@ window.SalmonSearch = (() => {
       + `<div class="search-card-main">`
       + `<div class="search-card-top"><span class="search-stage-name">${esc(job.stage?.name || '未知场地')}</span><span class="search-card-time">${esc(formatTime(job.time))}</span>${renderResultPill(job)}</div>`
       + (secondary.length ? `<div class="search-card-secondary">${secondary.map(s => `<span>${esc(s)}</span>`).join(' · ')}</div>` : '')
+      + renderWeaponWaves(job, spec)
       + `</div>`
-      + `<div class="search-card-metric">${displayValue ? `<span class="search-metric-value">${esc(displayValue)}</span>` : ''}<span class="search-card-arrow" aria-hidden="true">→</span></div>`
+      + `<div class="search-card-metric">${wholeJob && displayValue ? '<span class="search-job-total">整场击杀</span>' : ''}`
+      + `${displayValue ? `<span class="search-metric-value">${esc(displayValue)}</span>` : ''}<span class="search-card-arrow" aria-hidden="true">→</span></div>`
       + `</a>`;
   }
 
@@ -194,7 +231,7 @@ window.SalmonSearch = (() => {
           + row('特殊波次', Object.keys(events), '同时选潮位和特殊波次时，两者必须出现在同一波。')
           + row('危险度', ['危险度>200','危险度≥200','危险度=200','危险度<200','危险度≤200','满危'], '可修改数字，也可以输入「危险度大于 200 且低于 300」。')
           + row('段位', vocab.grades)
-          + row('武器类别', vocab.names('family'))
+          + row('武器类别', vocab.names('family'), '主武器按玩家每波实际拿到的武器筛选，包含头目加赛。NSO 只提供整场击杀数，无法按波次或具体武器拆分。')
           + names('地图','stage') + names('武器','weapon') + names('特殊武器','special');
       }
     }
@@ -290,7 +327,7 @@ window.SalmonSearch = (() => {
     if (summary.best) {
       html += summary.best.map(({label, job, displayValue}) =>
         `<div class="search-subblock"><div class="search-subblock-title">${esc(label)}</div>`
-        + renderJobCard(job, {rankLabel:'最高单场', displayValue}) + '</div>'
+        + renderJobCard(job, {spec:result.spec, rankLabel:'最高单场', displayValue}) + '</div>'
       ).join('');
     } else if (summary.bestJob && summary.bestJob.id) {
       const bestVal = summary.bestDisplayValue
@@ -300,6 +337,7 @@ window.SalmonSearch = (() => {
       html += `<div class="search-subblock">`
         + `<div class="search-subblock-title">最高单场</div>`
         + `<div class="search-result-list">${renderJobCard(summary.bestJob, {
+          spec: result.spec,
           rankLabel: '最高单场',
           displayValue: bestVal
         })}</div>`
@@ -315,7 +353,7 @@ window.SalmonSearch = (() => {
           const metricText = person && Number.isFinite(person.eggs) && Number.isFinite(person.kills)
             ? `搬蛋 ${person.eggs} · 击杀 ${person.kills}`
             : (Number.isFinite(job.eggs) ? `团队 ${job.eggs} 蛋` : '');
-          return renderJobCard(job, { displayValue: metricText, compact: true });
+          return renderJobCard(job, { spec:result.spec, displayValue: metricText, compact: true });
         }).join('')}</div>`
         + `</div>`;
     }
@@ -327,6 +365,7 @@ window.SalmonSearch = (() => {
     const items = Array.isArray(result.items) ? result.items : [];
     if (!items.length) return '';
     return `<div class="search-result-list">${items.map(item => renderJobCard(item.job, {
+      spec: result.spec,
       rankLabel: item.rank != null ? `#${item.rank}` : '',
       tied: Boolean(item.tied),
       displayValue: item.displayValue ?? '',
@@ -394,7 +433,8 @@ window.SalmonSearch = (() => {
 
   function renderResult(result) {
     if (!result) return renderInitialGuide();
-    const tagsHtml = renderTags(result.tags, result.spec?.player);
+    const tagsHtml = renderTags(result.tags, result.spec?.player)
+      + (result.ok ? renderWeaponScope(result.spec) : '');
     if (result.status === 'ambiguous_teammate' && result.spec.choices) {
       return tagsHtml + renderHeadline(result) + renderTeammates(result);
     }

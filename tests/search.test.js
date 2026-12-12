@@ -9,7 +9,7 @@ import { fixture } from './fixtures.js';
 
 const distSource = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 // Keep slang examples independent of edits to the local nickname file.
-const aliasText = ['垫肩飞鱼 = 垫肩、垃圾桶','高塔鱼 = 铁塔、塔','铁球鱼 = 铁球','炸弹鱼 = 绿帽','横纲 = 胖子'].join('\n');
+const aliasText = ['垫肩飞鱼 = 垫肩、垃圾桶','高塔鱼 = 铁塔、塔','铁球鱼 = 铁球','炸弹鱼 = 绿帽','横纲 = 胖子','铁板鱼 = 车、小车'].join('\n');
 const ids = res => Array.from(res.items, i => i.job.id);
 
 function createEngine({ withGradeChart = true, aliases = aliasText } = {}) {
@@ -855,6 +855,92 @@ test('nicknames and completed equipment names match the same job, without mergin
   assert.equal(engine.parseQuery('搬蛋前52场',{jobs}).filters.weapon,null);
 });
 
+function resultRenderer(engine){
+  const window={SalmonSearchEngine:engine,addEventListener(){}};
+  vm.runInNewContext(distSource('search.js'),{window,document:{addEventListener(){}}});
+  return window.SalmonSearch.renderResult;
+}
+
+test('weapon queries match the requested player’s actual wave slots and keep the entire job’s defeats',()=>{
+  const e=createEngine(),render=resultRenderer(e);
+  const gun='桶装旋转枪';
+  const slots=(...names)=>names.map(name=>({name}));
+  const mate={key:'p',name:'小林',me:false,weapons:slots('新叶射击枪',gun,'斯普拉滚筒'),kills:25};
+  const d={shifts:[{id:'shift-1',weapons:slots(gun)}],jobs:[
+    makeJob({id:'mine',me:{kills:28,weapons:slots(gun,'熊先生印章机动枪','灭熄FF')},teammate:{...mate,weapons:[]}}),
+    makeJob({id:'theirs',me:{kills:35},teammate:mate}),
+    makeJob({id:'pool',me:{kills:41},teammate:{...mate,weapons:[]}})
+  ]};
+  const r=e.search(gun+'击杀',d);
+  assert.deepEqual(ids(r),['mine']);
+  assert.equal(r.summary.value,28);
+  assert.match(r.message,/1 场中，个人击杀最高为 28 只/);
+  const html=render(r);
+  assert.match(html,/你至少有一波拿到「桶装旋转枪」/);
+  assert.match(html,/仅列在排班武器表中不计/);
+  assert.match(html,/NSO 只提供整场击杀数，无法按波次或具体武器拆分/);
+  assert.match(html,/第 1 波拿到「桶装旋转枪」/);
+  assert.match(html,/整场击杀<.*>28 只</);
+  const other=e.search('@小林用中加击杀最多',d);
+  assert.deepEqual(ids(other),['theirs']);
+  assert.equal(other.summary.value,25);
+  assert.match(render(other),/该队友至少有一波拿到/);
+  assert.match(render(other),/第 2 波拿到「桶装旋转枪」/);
+  const compare=e.search('我和@小林用中加谁击杀更多',d);
+  assert.equal(compare.summary.rows[0].me,28);
+  assert.match(render(compare),/只看你至少有一波拿到/);
+  assert.doesNotMatch(render(e.search('击杀最多',d)),/search-weapon-scope|search-weapon-waves|search-job-total/);
+  assert.match(render(e.search('赞气弹击杀最多',d)),/获配的特殊武器「赞气弹」筛选，无需实际发动/);
+  for(const q of ['中加的场次','中加平均击杀','中加杀高塔鱼最多','中加团队击杀前3场','中加胜率']){
+    const result=e.search(q,d);
+    assert.equal(result.matchedCount,1,q);
+    assert.match(render(result),/第 1 波拿到「桶装旋转枪」/,q);
+    assert.match(render(result),/无法按波次或具体武器拆分/,q);
+  }
+});
+
+test('assignment labels distinguish Xtrawaves, contest waves, repeated slots and incomplete imports',()=>{
+  const e=createEngine(),render=resultRenderer(e);
+  const jobs=['BIG_RUN','TEAM_CONTEST'].map((rule,index)=>{
+    const waves=Array.from({length:4+index},(_,i)=>({number:i+1}));
+    const weapons=waves.map(w=>({name:w.number>3?'斯普拉滚筒':'斯普拉射击枪'}));
+    return makeJob({id:rule,rule,waves,me:{weapons}});
+  });
+  const result=e.search('滚筒击杀最多',{jobs});
+  assert.equal(result.kind,'grouped');
+  const html=render(result);
+  assert.equal(html.match(/search-weapon-scope/g).length,1);
+  for(const label of ['头目加赛','第 4 波','第 5 波']){
+    assert.ok(html.includes(label+'拿到「斯普拉滚筒」'),label);
+  }
+  const incomplete=makeJob({me:{weapons:[{name:'斯普拉滚筒'}]}});
+  const partial=render(e.search('滚筒最多击杀',{jobs:[incomplete]}));
+  assert.match(partial,/分配到「斯普拉滚筒」/);
+  assert.doesNotMatch(partial,/第 1 波拿到/);
+});
+
+test('Salmonid nickname initials work with an old server and the loaded dictionary overrides all defaults',()=>{
+  const ctx=vm.createContext({window:{}});
+  vm.runInContext(distSource('search-engine.js'),ctx);
+  const legacy=ctx.window.SalmonSearchEngine,d={jobs:[]};
+  assert.equal(legacy.suggest('车',d)[0].canonical,'铁板鱼');
+  assert.equal(legacy.suggest('击杀垃',d)[0].canonical,'垫肩飞鱼');
+  assert.equal(legacy.suggest('伞',d)[0].canonical,'蝙蝠鱼');
+  assert.equal(legacy.suggest('用伞',d)[0].type,'weapon');
+  assert.equal(legacy.suggest('在塔',d)[0].type,'stage');
+  assert.equal(legacy.suggest('翻车',d).length,0);
+  const custom=createEngine({aliases:'铁板鱼=车、铲车\n高塔鱼=高楼、烟囱\n横纲=拳手、胖子'});
+  for(const [prefix,canonical] of [['车','铁板鱼'],['铲','铁板鱼'],['高','高塔鱼'],['烟','高塔鱼'],['拳','横纲'],['胖','横纲']]){
+    const top=custom.suggest('我击杀'+prefix,d)[0];
+    assert.equal(top.canonical,canonical,prefix);
+    assert.equal(top.start,3);
+    assert.equal(top.end,4);
+    assert.equal(top.insertText,canonical);
+  }
+  assert.equal(custom.suggest('垃圾',d).length,0);
+  assert.equal(createEngine({aliases:''}).suggest('车',d).length,0);
+});
+
 test('weapon families match full NSO names, but a full name or Grizzco shorthand stays specific', () => {
   const engine = createEngine();
   const jobs = ['斯普拉滚筒', '碳纤维滚筒', '熊先生印章滚筒', 'Carbon Roller', 'ダイナモローラー', '斯普拉射击枪']
@@ -1327,6 +1413,10 @@ test('completion list owns keys only while active, respects IME and safely inser
   assert.equal(selection.after.dataset.type,'weapon');
   assert.equal(input['aria-expanded'],'false');
   assert.equal(key('Tab'),false);
+  type('车');
+  assert.equal(key('Tab'),true);
+  assert.equal(input.textContent,'铁板鱼');
+  assert.equal(selection.after.dataset.type,'boss');
   type('击倒垃圾最多',4);
   assert.equal(key('Enter'),true);
   assert.equal(input.textContent,'击倒垫肩飞鱼最多');
@@ -1653,7 +1743,8 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     }
   }
   for (const query of [...queries,'本期记录','打横纲时击倒高塔鱼最多','平均段位分数','横纲胜率','烤架鱼',
-    '用滚筒的场次','金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
+    '用滚筒的场次','滚筒击杀最多','滚筒最低击杀','赞气弹击杀','@阿明用窄域标记枪击杀最多','我和@阿明用滚筒谁击杀更多',
+    '金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
     '平均团队红蛋','危险度高于500胜率','未知问题','我和阿明对比','@阿明平均搬蛋','@阿明','@小明的胜率',
     '今晚胜率','上一期平均分','这一期的记录','上周记录','本周记录','昨晚','上一期队友排行','今天和昨天胜率']) {
     ui.run(query); check(results.innerHTML);

@@ -68,9 +68,18 @@ window.SalmonSearchEngine = (() => {
       [name, [...new Set([...aliases, ...(terms[name] ?? [])])]])));
   }
 
-  // Keep community nicknames separate from the official multilingual names.
+  // Older servers can serve the search UI without the nickname endpoint.
+  // A loaded file, including an empty one, always replaces these defaults.
+  const fallbackNicknames = [
+    '垫肩飞鱼=垃圾桶、垫肩、导弹、飞鱼', '高塔鱼=塔、塔鱼、高塔、铁塔', '铁球鱼=铁球、大炮',
+    '炸弹鱼=绿帽、炸弹', '蛇鱼=蛇、大蛇', '铁板鱼=车、铁板、小车、铲车',
+    '鼹鼠鱼=鼹鼠、地鼠', '蝙蝠鱼=伞鱼、蝙蝠、雨伞', '柱鱼=柱子、鱼棒、柱',
+    '潜水鱼=潜水、海豚', '锅盖鱼=锅盖、飞碟', '金鲑鱼=金鱼', '烤架鱼=烤架、铁板烧',
+    '泥鲑鱼=泥鱼', '直升机鲑鱼=直升机', '横纲=胖子、相扑', '辰龙=竖纲、飞龙、长龙',
+    '巨颚=嘴纲、大颚', '头目联合=三头目、三王、三纲'
+  ];
   const nicknames = new Map();
-  for (const line of (window.SalmonidAliasText ?? '').split(/\r?\n/)) {
+  for (const line of window.SalmonidAliasText?.split(/\r?\n/) ?? fallbackNicknames) {
     const row = line.trim();
     if (!row || row.startsWith('#')) continue;
     const at = row.indexOf('=');
@@ -589,7 +598,11 @@ window.SalmonSearchEngine = (() => {
     const dynamic = {weapon: weapons, special: specials, boss: bosses, king: kings, stage: stages};
     const words = {};
     for (const [type, aliases] of Object.entries(ENTITY_NAMES)) {
-      words[type] = buildAliasEntries(aliases, dynamic[type]).map(entry => ({...entry, type}));
+      words[type] = buildAliasEntries(aliases, dynamic[type]).map(entry => {
+        const nickname = (type === 'boss' || type === 'king') &&
+          nicknames.get(entry.canonical)?.includes(entry.alias);
+        return {...entry, type, nickname};
+      });
     }
     const tokens = Object.values(words).flat().sort((a,b) => b.norm.length - a.norm.length);
     return {
@@ -678,14 +691,21 @@ window.SalmonSearchEngine = (() => {
         if (pos === 0 && norm.length > key.length && normalize(text.slice(start,start+norm.length)) === norm) {
           end = Math.max(end, start + norm.length);
         }
-        const score = norm === key ? 0 : (pos > 0 ? 3 : 1) + Number(alias !== canonical);
+        // Keep a single typed initial useful even for nicknames shared with
+        // longer stage/weapon prefixes. Exact names still take precedence.
+        const score = norm === key ? 0 : pos === 0 && token.nickname ? 1
+          : (pos > 0 ? 4 : 2) + Number(alias !== canonical);
         const id = type + ':' + canonical;
         if (!found.has(id) || found.get(id).score > score) found.set(id, {...token, score});
       }
       if (!found.size) continue;
-      const stageContext = /(?:在|地图|地圖|场地|場地|\bon)\s*$/i.test(left.slice(0,start));
+      const before = left.slice(0,start);
+      const stageContext = /(?:在|地图|地圖|场地|場地|\bon)\s*$/i.test(before);
+      const weaponContext = /(?:用|拿到?|分到|武器|\busing)\s*$/i.test(before);
+      const preferred = type => stageContext ? type === 'stage'
+        : weaponContext && ['weapon','family','special'].includes(type);
       return [...found.values()].sort((a,b) =>
-        (stageContext && (Number(b.type === 'stage') - Number(a.type === 'stage'))) ||
+        Number(preferred(b.type)) - Number(preferred(a.type)) ||
         a.score - b.score || a.canonical.localeCompare(b.canonical,'zh-CN'))
         .slice(0,12).map(token => suggestion(token, start, end));
     }
@@ -1420,22 +1440,39 @@ window.SalmonSearchEngine = (() => {
     return player && job.players?.find(p => p && !p.me && p.key === player.key);
   }
 
+  // Player weapon slots cover the waves actually played, including Xtrawaves.
+  // A shift's weapon pool alone never qualifies a job. Older imports may
+  // identify the weapon without enough slots to locate it in a specific wave.
+  function weaponAssignments(job, spec) {
+    const weapon = spec?.filters?.weapon;
+    if (!weapon) return [];
+    const owner = spec.subject === 'teammate' ? teammateOf(job, spec.player) : getMe(job);
+    const slots = owner?.weapons;
+    if (!Array.isArray(slots)) return [];
+    const aligned = slots.length === job.waves?.length &&
+      job.waves.every((w,i) => w?.number === i+1);
+    const matches = [];
+    slots.forEach((w,i) => {
+      if (matchesWeaponName(w?.name, weapon)) {
+        matches.push({name:w.name, wave:aligned ? i+1 : null, extra:aligned && i>=waveCount(job)});
+      }
+    });
+    return matches;
+  }
+
   function matchesFilters(job, spec) {
     const {filters, player, subject} = spec;
     if (!job || !filters) return true;
     const mate = teammateOf(job, player);
     if (filters.teammate && !mate) return false;
-    const owner = subject === 'teammate' ? mate : getMe(job);
 
     if (filters.rule && job.rule !== filters.rule) return false;
     if (filters.stage) {
       if (!matchesEntity(job.stage?.name, filters.stage, ALIASES.stages)) return false;
     }
-    if (filters.weapon) {
-      const weapons = Array.isArray(owner?.weapons) ? owner.weapons : [];
-      if (!weapons.some(w => matchesWeaponName(w?.name, filters.weapon))) return false;
-    }
+    if (filters.weapon && !weaponAssignments(job,spec).length) return false;
     if (filters.special) {
+      const owner = subject === 'teammate' ? mate : getMe(job);
       if (!owner?.special || !matchesEntity(owner.special.name, filters.special, ALIASES.specials)) return false;
     }
     if (filters.boss) {
@@ -2002,7 +2039,9 @@ window.SalmonSearchEngine = (() => {
           tieCount: items.length
         },
         tags,
-        message: `${mLabel}${isMax ? '最高' : '最低'}纪录为 ${topDisplay}。`
+        message: spec.filters.weapon || spec.filters.special
+          ? `在匹配的 ${scored.length} 场中，${mLabel}${isMax ? '最高' : '最低'}为 ${topDisplay}。`
+          : `${mLabel}${isMax ? '最高' : '最低'}纪录为 ${topDisplay}。`
       };
     }
 
@@ -2164,6 +2203,7 @@ window.SalmonSearchEngine = (() => {
     QUICK_QUERIES,
     quickQueries,
     guideVocabulary,
+    weaponAssignments,
     suggest,
     describeSpec,
     parseQuery,
