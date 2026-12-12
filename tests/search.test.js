@@ -777,6 +777,40 @@ test('short, reserved and duplicate names keep distinct, round-trippable identit
   }
 });
 
+test('guide names and dates use the same vocabulary as search and pick up imported names', () => {
+  const ctx = vm.createContext({window:{}});
+  for (const file of ['i18n-catalog','reference-i18n','i18n','search-engine']) {
+    vm.runInContext(distSource(file + '.js'), ctx);
+  }
+  const {SalmonSearchEngine:e, SalmonI18n:i18n} = ctx.window;
+  const data = {jobs:[]}, guide = e.guideVocabulary(data);
+  const types = {boss:'bosses', king:'kings', stage:'stages', weapon:'weapons', special:'specials', family:'weaponFamilies'};
+  for (const [type, key] of Object.entries(types)) {
+    const all = guide.names(type);
+    assert.deepEqual(Array.from(all, item => item.canonical), Object.keys(e.ALIASES[key]));
+    for (const {canonical, nickname} of all) {
+      if (nickname) assert.ok(e.ALIASES[key][canonical].includes(nickname));
+      const query = type === 'boss' ? `击杀${canonical}最多` : `用${canonical}的场次`;
+      assert.equal(e.parseQuery(query, data).filters[type === 'family' ? 'weapon' : type], canonical, query);
+    }
+  }
+  assert.deepEqual([...guide.dates], ['今天','昨天','前天','本周','上周']);
+  assert.deepEqual([...guide.evenings], ['今晚','昨晚']);
+  for (const date of [...guide.dates, ...guide.evenings]) {
+    assert.equal(e.parseQuery(date + '胜率', data).period.name, date);
+  }
+  for (const grade of guide.grades) assert.equal(e.parseQuery(grade + '胜率', data).filters.grade, grade);
+  for (const lang of ['zh-TW','en','ja']) {
+    i18n.set(lang);
+    for (const item of guide.names('boss')) {
+      assert.equal(e.parseQuery(`击杀${item.insertText}最多`, data).filters.boss, item.canonical);
+    }
+  }
+  const imported = {jobs:[makeJob({stage:{name:'新导入的场地'}})]};
+  assert.ok(e.guideVocabulary(imported).names('stage').some(item => item.canonical === '新导入的场地'));
+  assert.ok(!guide.names('stage').some(item => item.canonical === '新导入的场地'));
+});
+
 test('completion replaces only the term at the caret and uses the current archive', () => {
   const engine = createEngine();
   const data = sampleData();
@@ -1410,9 +1444,21 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
 
 test('translated guidance, quick queries, filters and statistics use complete phrases and preserve the actual query', () => {
   const input = {textContent:'',focus(){}}, results = {}, clicks = {}, events = {};
+  const control = () => ({
+    addEventListener(name, fn) { this[name] = fn; },
+    setAttribute(name, value) { this[name] = value; },
+    focus() {}
+  });
+  const toggle = control(), panel = control();
+  const tabs = ['scope','salmonids','metrics','methods','people','filters'].map(id =>
+    ({...control(), id:'guide-tab-' + id, dataset:{guideTab:id}}));
+  const guide = {...control(), hidden:true, contains:()=>false,
+    querySelectorAll:()=>tabs, querySelector:()=>panel};
+  const elements = {'#guide-toggle':toggle, '#search-guide':guide, '.search-body':{},
+    '#search-input':input, '#search-results':results};
   const dialog = {
     open:false,
-    querySelector(sel) { return sel === '#search-input' ? input : sel === '#search-results' ? results : null; },
+    querySelector(sel) { return elements[sel]; },
     showModal() { this.open = true; },
     addEventListener(name, fn) { clicks[name] = fn; }
   };
@@ -1444,6 +1490,53 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     }
   };
   ui.open(); check(dialog.innerHTML);
+  assert.match(dialog.innerHTML, /aria-controls="search-guide"/);
+  ui.run('本期胜率');
+  const original = results.innerHTML;
+  toggle.click();
+  assert.equal(toggle['aria-expanded'],'true');
+  assert.equal(guide.hidden,false);
+  for (const tab of tabs) {
+    guide.click({target:{closest:sel=>sel==='[data-guide-tab]' ? tab : null}});
+    assert.equal(panel['aria-labelledby'],tab.id);
+    assert.ok(panel.innerHTML.includes('data-guide-word'),tab.id);
+    check(panel.innerHTML);
+  }
+  guide.keydown({key:'ArrowRight',target:tabs.at(-1),preventDefault(){}});
+  assert.equal(tabs[0]['aria-selected'],'true');
+  assert.match(panel.innerHTML,/今晚/);
+  clicks.cancel({preventDefault(){}});
+  assert.ok(dialog.open && guide.hidden);
+  assert.equal(input.textContent,'本期胜率');
+  assert.equal(results.innerHTML,original);
+  toggle.click();
+  ui.run('本期记录');
+  assert.ok(guide.hidden);
+  assert.equal(toggle['aria-expanded'],'false');
+  // Clicking translated words must submit the intended terms and keep the
+  // pre-existing question, even when their labels aren't parser aliases.
+  const guideInput = {
+    textContent:'本期', childNodes:[{textContent:'本期'}],
+    append(node) { this.childNodes.push(node); this.textContent += node.textContent; },
+    querySelector() { return this.childNodes.find(n=>n.dataset?.guideQuery); },
+    focus() {}
+  };
+  ctx.document.createElement = () => ({dataset:{}});
+  ctx.document.getSelection = () => ({collapse(){}});
+  elements['#search-input'] = guideInput;
+  toggle.click();
+  for (const [term,type] of [['铁球鱼','boss'],['个人击杀'],['最多']]) {
+    const button = {dataset:{guideWord:term,type},textContent:i18n.t(term,'en')};
+    guide.click({target:{closest:sel=>sel==='[data-guide-word]' ? button : null}});
+  }
+  assert.equal(guideInput.childNodes[1].dataset.type,'boss');
+  assert.equal(guideInput.childNodes[1].contentEditable,'false');
+  const built = ui.run(guideInput.textContent).spec;
+  assert.equal(built.scope,'current_shift');
+  assert.equal(built.metric.key,'boss.me');
+  assert.equal(built.metric.boss,'铁球鱼');
+  assert.equal(built.operation,'max');
+  elements['#search-input'] = input;
   assert.equal(i18n.t('搜索全部战绩','en'), 'Search all jobs');
   assert.equal(i18n.t('搜索全部战绩','ja'), '全バイトを検索');
   const queries = engine.quickQueries(data, 'shift-1');

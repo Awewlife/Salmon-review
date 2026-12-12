@@ -614,6 +614,30 @@ window.SalmonSearchEngine = (() => {
     return {type, canonical, insertText, alias: hint, start, end};
   }
 
+  // Reuse the completion index, including names seen only in imported jobs.
+  // No player identities are needed to browse the guide.
+  function guideVocabulary(data) {
+    return {
+      dates: calendarPeriods.filter(p => !p.evening)
+        .sort((a,b) => Number(!!a.week) - Number(!!b.week) || (a.daysAgo ?? 0) - (b.daysAgo ?? 0)).map(p => p.name),
+      evenings: calendarPeriods.filter(p => p.evening).map(p => p.name),
+      grades: GRADE_TABLE.map(g => g.canonical),
+      names(type) {
+        const aliases = ENTITY_NAMES[type];
+        const names = new Set(Object.keys(aliases));
+        for (const word of vocabulary(data).words[type]) names.add(word.canonical);
+        return [...names].map(canonical => {
+          const {insertText} = suggestion({type, canonical, alias:canonical}, 0, 0);
+          const traditional = window.SalmonLocaleCatalog?.terms?.[canonical]?.[0] ?? '';
+          const nicknames = (Object.hasOwn(aliases, canonical) ? aliases[canonical] : [])
+            .filter(s => s !== canonical && s !== traditional && /[\u3400-\u9fff]/.test(s));
+          const nickname = nicknames.find(s => !canonical.includes(s) && !traditional.includes(s)) ?? nicknames[0];
+          return {type, canonical, insertText, nickname};
+        });
+      }
+    };
+  }
+
   function suggest(text = '', data, caret = text.length) {
     if (!caret || !text) return [];
     const {tokens, maxLength, people} = vocabulary(data);
@@ -2041,6 +2065,7 @@ window.SalmonSearchEngine = (() => {
     ALIASES,
     QUICK_QUERIES,
     quickQueries,
+    guideVocabulary,
     suggest,
     describeSpec,
     parseQuery,

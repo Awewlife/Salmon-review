@@ -117,6 +117,87 @@ window.SalmonSearch = (() => {
       + `</div>`;
   }
 
+  const guideCategories = {
+    scope: '范围', salmonids: '怪物', metrics: '指标', methods: '方式', people: '队友', filters: '其他筛选'
+  };
+
+  function renderGuideShell() {
+    const tabs = Object.entries(guideCategories).map(([id, label]) =>
+      `<button type="button" role="tab" id="guide-tab-${id}" data-guide-tab="${id}" aria-selected="${id === 'scope'}" tabindex="${id === 'scope' ? 0 : -1}" aria-controls="guide-page">${label}</button>`
+    ).join('');
+    return `<section id="search-guide" aria-label="检索说明" hidden>`
+      + `<div class="guide-nav"><div role="tablist" aria-label="检索分类">${tabs}</div><span>点词条填入搜索框</span></div>`
+      + `<div id="guide-page" role="tabpanel" aria-labelledby="guide-tab-scope" tabindex="0"></div></section>`;
+  }
+
+  function guideTerm(item) {
+    if (typeof item === 'string') {
+      return `<button type="button" class="guide-term" data-guide-word="${esc(item)}">${esc(item)}</button>`;
+    }
+    const {type, canonical, insertText, nickname} = item;
+    const alias = nickname && (window.SalmonI18n?.locale?.() ?? 'zh-CN') === 'zh-CN'
+      ? `<small>${esc(nickname)}</small>` : '';
+    return `<button type="button" class="guide-term" data-type="${type}" data-guide-word="${esc(canonical)}" translate="no">`
+      + `<span>${esc(insertText)}</span>${alias}</button>`;
+  }
+
+  function guideRow(title, words, note = '') {
+    return `<div class="guide-row"><h3>${esc(title)}</h3><div><div class="guide-words">${words.map(guideTerm).join('')}</div>`
+      + (note ? `<p>${esc(note)}</p>` : '') + `</div></div>`;
+  }
+
+  function renderGuidePage(page) {
+    const engine = window.SalmonSearchEngine;
+    const vocab = engine.guideVocabulary(window.SALMON_DATA);
+    const metrics = Object.values(engine.METRICS);
+    const group = prefix => metrics.filter(m => m.key.startsWith(prefix)).map(m => m.label);
+    const row = guideRow;
+    switch (page) {
+      case 'scope':
+        return row('排班', ['全部历史','本期','上一期'], '「本期」或「这一期」跟随总览选中的排班。「上一期」指它之前最近一次已保存的排班。')
+          + row('日期', vocab.dates, '日期按 UTC+8 计算，每周从周一开始。')
+          + row('晚间', vocab.evenings, '只看当天 18:00 到午夜之前开始的场次。')
+          + `<p class="guide-example">可以同时限定排班和时间。例如「本期今晚搬蛋前 3 场」只统计两者重叠的场次。</p>`;
+      case 'salmonids':
+        return row('巨大鲑鱼', vocab.names('boss'), '可用正式名或俗称。查烤架鱼击杀时请加「击杀」，单搜「烤架鱼」会查特殊波次。')
+          + row('头目鲑鱼', ['头目战', ...vocab.names('king')], '「横纲胜率」统计击倒横纲的比例。「头目战胜率」包含所有头目。')
+          + `<p class="guide-example">想找自己击杀铁球鱼最多的一场？先点「铁球鱼」，再到「指标」选「个人击杀」，最后到「方式」选「最多」。</p>`;
+      case 'metrics':
+        return row('个人与队友', group('me.').map(s => s.replace(/^个人/,'')), '默认查自己。输入 @ 指定队友。「倒地」也可查被救援次数。')
+          + row('全队', group('team.'))
+          + row('指定怪物', group('boss.'), '先选怪物，再选指标。NSO 只提供队友的总击杀数。')
+          + row('对局', metrics.filter(m => !m.key.includes('.')).map(m => m.label), '平均段位分数按分数曲线跨段位计算。危险度不能求和。')
+          + row('鳞片', group('scales.'));
+      case 'methods':
+        return row('单场纪录', ['最多','最少','最高','最低'], '「搬蛋纪录」查单场最高值。「搬蛋记录」列出最近的场次。')
+          + row('排名', ['前3场','倒数3场'], '数字可改为 1 到 50。末位并列的场次会一起显示。')
+          + row('汇总', ['合计','平均','场均'], '例如「本期团队搬蛋合计」「上一期场均救援」。')
+          + row('胜率与场数', ['通过率','胜率','头目击倒率','多少场'], '指定头目时查击倒率。场数按有效对局计算，排除掉线和不完整局。')
+          + row('对局列表', ['记录','场次'], '按时间从新到旧列出最近 10 场，例如「满潮狂潮记录」。');
+      case 'people':
+        return row('指定队友', ['@'], '输入 @ 后选择队友，例如「@昵称 总击杀」。只补全同场至少 3 次的队友，其他人可输入完整昵称。同名时按编号选择。')
+          + row('同场表现', ['和@'], '「和@昵称一起的胜率」只看你们共同参与的有效对局。')
+          + row('队友对比', ['我和@'], '「我和@昵称谁搬蛋更多」对比同场的场均数据。也可以指定合计、最高或最低。')
+          + row('同场次数', ['和我一起次数最多的队友是谁','队友排名前5'], '排名包含所有同场队友，包括只遇到过一次的玩家。');
+      case 'filters': {
+        const {rules, tides, events} = engine.ALIASES;
+        const names = (title, type) => {
+          const items = vocab.names(type);
+          return `<details class="guide-names"><summary><span>${esc(title)}</span><small>${items.length}</small></summary>`
+            + `<div class="guide-words">${items.map(guideTerm).join('')}</div></details>`;
+        };
+        return row('模式', Object.values(rules).map(words => words[0]))
+          + row('结果', ['通过','失败','第1波失败','第2波失败','第3波失败','击倒头目','未击倒头目'])
+          + row('潮位', Object.values(tides).map(words => words[0]))
+          + row('特殊波次', Object.keys(events), '同时选潮位和特殊波次时，两者必须出现在同一波。')
+          + row('危险度', ['危险度>200','危险度≥200','危险度=200','危险度<200','危险度≤200','满危'], '可修改数字，也可以输入「危险度大于 200 且低于 300」。')
+          + row('段位', vocab.grades)
+          + row('武器类别', vocab.names('family'))
+          + names('地图','stage') + names('武器','weapon') + names('特殊武器','special');
+      }
+    }
+  }
+
   function identity(player) {
     return `<bdi class="search-identity" translate="no">${esc(player.name)}<small>#${esc(player.tag)}</small></bdi>`;
   }
@@ -342,6 +423,7 @@ window.SalmonSearch = (() => {
   let wiredDialog = null;
   let chipSelection = null;
   let completion = null;
+  let searchGuide = null;
   let playerResult = null;
 
   function focusQuery(input) {
@@ -498,7 +580,91 @@ window.SalmonSearch = (() => {
       if (row) accept(Number(row.dataset.index));
     });
     dialog.addEventListener('close', () => { composing = false; dismiss(); });
-    return { dismiss, isComposing: () => composing };
+    return { dismiss, update, isComposing: () => composing };
+  }
+
+  // Guide buttons append rather than replacing selected text. Opening search
+  // selects the old query, which may already contain an ID-bound teammate.
+  function appendGuideWord(input, button) {
+    chipSelection = null;
+    const word = button.dataset.guideWord;
+    const pickPlayer = word.endsWith('@') && !button.dataset.type;
+    const label = button.firstElementChild?.textContent ?? button.textContent;
+    // Keep ranking limits and hazard bounds editable in every language.
+    const bound = word.match(/^危险度([<>≥≤=]\d+)$/)?.[1];
+    const suffix = pickPlayer ? '@' : bound ?? '';
+    const raw = word.slice(0, word.length - suffix.length);
+    const visible = label.slice(0, label.length - suffix.length).trimEnd();
+    if (!input.textContent) input.replaceChildren();
+    if (button.dataset.type || (visible !== raw && !/^(前|倒数)\d+场$/.test(raw))) {
+      // A translated label isn't necessarily a valid search keyword.
+      const token = nameToken({type:button.dataset.type ?? 'keyword', insertText:visible});
+      token.dataset.guideQuery = raw;
+      input.append(token);
+    } else if (raw) {
+      input.append(visible);
+    }
+    if (suffix) input.append(suffix);
+    if (pickPlayer || !window.matchMedia?.('(pointer:coarse)').matches) {
+      input.focus({preventScroll:true});
+      document.getSelection()?.collapse(input, input.childNodes.length);
+      if (pickPlayer) completion?.update();
+    }
+    input.scrollTop = input.scrollHeight;
+  }
+
+  function bindGuide(dialog) {
+    const toggle = dialog.querySelector('#guide-toggle');
+    const guide = dialog.querySelector('#search-guide');
+    if (!toggle || !guide) return null;
+    const tabs = [...guide.querySelectorAll('[role="tab"]')];
+    const panel = guide.querySelector('#guide-page');
+    let current = tabs[0];
+
+    function show(tab) {
+      current = tab;
+      for (const t of tabs) {
+        t.setAttribute('aria-selected', String(t === tab));
+        t.tabIndex = t === tab ? 0 : -1;
+      }
+      panel.setAttribute('aria-labelledby', tab.id);
+      panel.innerHTML = renderGuidePage(tab.dataset.guideTab);
+      panel.scrollTop = 0;
+    }
+
+    function dismiss() {
+      if (guide.hidden) return false;
+      if (guide.contains(document.activeElement)) toggle.focus({preventScroll:true});
+      guide.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      return true;
+    }
+
+    toggle.addEventListener('click', () => {
+      if (dismiss()) return;
+      completion?.dismiss();
+      guide.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      show(current);
+      dialog.querySelector('.search-body').scrollTop = 0;
+    });
+    guide.addEventListener('click', e => {
+      const tab = e.target.closest('[data-guide-tab]');
+      if (tab) show(tab);
+      const button = e.target.closest('[data-guide-word]');
+      if (button) appendGuideWord(dialog.querySelector('#search-input'), button);
+    });
+    guide.addEventListener('keydown', e => {
+      if (e.target !== current) return;
+      const i = tabs.indexOf(current);
+      const next = {ArrowLeft:i-1, ArrowRight:i+1, Home:0, End:tabs.length-1}[e.key];
+      if (next == null) return;
+      e.preventDefault();
+      show(tabs[(next + tabs.length) % tabs.length]);
+      current.focus();
+    });
+    dialog.addEventListener('close', dismiss);
+    return {dismiss, refresh:() => { if (!guide.hidden) show(current); }};
   }
 
   function ensureDialogContent(dialog) {
@@ -506,6 +672,7 @@ window.SalmonSearch = (() => {
     if (!dialog.querySelector('#search-form')) {
       dialog.innerHTML = `<header class="search-header">`
         + `<h2 id="search-title">搜索战绩</h2>`
+        + `<button id="guide-toggle" type="button" aria-expanded="false" aria-controls="search-guide"><span aria-hidden="true">?</span>检索说明</button>`
         + `<button type="button" class="close-chat" data-search-close aria-label="关闭战绩搜索">×</button>`
         + `</header>`
         + `<div class="search-body">`
@@ -521,6 +688,7 @@ window.SalmonSearch = (() => {
         + `<label><input type="radio" name="search-scope" value="all" checked><span>全部</span></label>`
         + `<label><input type="radio" name="search-scope" value="current_shift"><span>当期</span></label></div>`
         + `<span id="search-scope-note">输入「今晚」「上一期」等范围时，以问题为准。</span></div>`
+        + renderGuideShell()
         + `<div class="search-chips" role="group" aria-label="快捷示例问题">${chipsHtml}</div>`
         + `<div id="search-results" aria-live="polite">${renderInitialGuide()}</div>`
         + `</div>`;
@@ -532,9 +700,10 @@ window.SalmonSearch = (() => {
     if (wiredDialog !== dialog) {
       wiredDialog = dialog;
       completion = bindCompletion(dialog);
+      searchGuide = bindGuide(dialog);
 
       dialog.addEventListener('change', e => {
-        if (e.target?.name === 'search-scope') run(dialog.querySelector('#search-input').textContent);
+        if (e.target?.name === 'search-scope') run(dialog.querySelector('#search-input').textContent, {keepGuide:true});
       });
 
       dialog.addEventListener('submit', e => {
@@ -586,13 +755,14 @@ window.SalmonSearch = (() => {
 
       dialog.addEventListener('cancel', e => {
         e.preventDefault();
-        if (!completion?.isComposing() && !completion?.dismiss()) close();
+        if (!completion?.isComposing() && !completion?.dismiss() && !searchGuide?.dismiss()) close();
       });
     }
   }
 
-  function run(rawText) {
+  function run(rawText, {keepGuide = false} = {}) {
     completion?.dismiss();
+    if (!keepGuide) searchGuide?.dismiss();
     playerResult = null;
     const text = String(rawText ?? '').trim();
     if (text !== chipSelection?.label) chipSelection = null;
@@ -615,8 +785,11 @@ window.SalmonSearch = (() => {
     if (engine && typeof engine.search === 'function') {
       // The visible nameplate can change on sync. Bind selected tokens to the
       // stable player key and never switch to a different player with that name.
-      const query = input?.querySelector?.('[data-player-key]')
-        ? Array.from(input.childNodes, node => node.dataset?.playerKey ? '@#' + node.dataset.playerKey + ' ' : node.textContent).join('')
+      const query = input?.querySelector?.('[data-player-key],[data-guide-query]')
+        ? Array.from(input.childNodes, node => {
+          if (node.dataset?.playerKey) return '@#' + node.dataset.playerKey + ' ';
+          return node.dataset?.guideQuery ?? node.textContent;
+        }).join('')
         : text;
       const defaultScope = dialog?.querySelector('input[name="search-scope"]:checked')?.value ?? 'all';
       result = engine.search(chipSelection?.query ?? query, window.SALMON_DATA, getCurrentShiftId(), {defaultScope});
@@ -650,7 +823,8 @@ window.SalmonSearch = (() => {
     const dialog = getDialog();
     if (!isDialogOpen(dialog)) return;
     ensureDialogContent(dialog);
-    run(dialog.querySelector('#search-input')?.textContent);
+    searchGuide?.refresh();
+    run(dialog.querySelector('#search-input')?.textContent, {keepGuide:true});
   }
 
   function anotherDialogOpen() {
@@ -707,13 +881,14 @@ window.SalmonSearch = (() => {
       const dialog = getDialog();
       if (isDialogOpen(dialog)) {
         e.preventDefault();
-        close();
+        if (!searchGuide?.dismiss()) close();
       }
     }
   });
 
   window.addEventListener('salmon-language-change', () => {
     completion?.dismiss();
+    searchGuide?.refresh();
     const input = getDialog()?.querySelector('#search-input');
     if (!chipSelection || !input || input.textContent !== chipSelection.label) return;
     chipSelection.label = window.SalmonI18n.t(chipSelection.query);
