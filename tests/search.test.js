@@ -1242,6 +1242,86 @@ test('search scopes follow the selected overview shift and a written range overr
   assert.equal(e.search('没写任何条件',d,'shift-2',options).status,'unrecognized');
 });
 
+test('explicit dates use UTC+8 job starts, include the last day and never turn into numeric weapon filters',()=>{
+  const e=createEngine(), now=Date.parse('2025-12-31T16:10:00Z');
+  const times=['2026-12-04T15:59:59Z','2026-12-04T16:00:00Z','2026-12-05T15:59:59Z',
+    '2026-12-05T16:00:00Z','2026-12-08T15:59:59.999Z','2026-12-08T16:00:00Z'];
+  const jobs=times.map((time,i)=>makeJob({id:String(i),time,shift:i<3?'old':'new',me:{kills:i<3?12+i:40}}));
+  const d={jobs,shifts:[{id:'new'},{id:'old'}],excluded:[
+    {id:'gone',time:times[4],reasons:['波次字段不完整']},{id:'late',time:times[5]}]};
+  const search=q=>e.search(q,d,'new',{now,defaultScope:'current_shift'});
+  for (const day of ['12月5日','12月5号','12/05','2026-12-05','2026年12月5日','２０２６/１２/０５']){
+    const r=search(day+' 击杀最多');
+    assert.equal(r.spec.scope,'time_range',day);
+    assert.equal(r.matchedCount,2,day);
+    assert.equal(r.excludedCount,0);
+    assert.equal(r.summary.value,14);
+    assert.equal(r.spec.filters.weapon,null);
+    assert.ok(r.tags.includes('2026-12-05 · UTC+8'));
+  }
+  for(const dates of ['12月5日至12月8日','12月5日到8日','12/05-12/08','12月5日～8日',
+    '2026-12-05 ~ 2026-12-08','2026/12/5 － 2026/12/8','12/05–12/08','2026.12.05至2026.12.08',
+    '12.5-12.8','12.05 ~ 12.08','12/5 to 12/8']){
+    const r=search(dates);
+    assert.deepEqual(ids(r),['4','3','2','1'],dates);
+    assert.equal(r.excludedCount,1);
+    assert.equal(r.totalCandidateJobs,5);
+    assert.ok(r.tags.includes('2026-12-05 – 2026-12-08 · UTC+8'));
+  }
+  assert.deepEqual(ids(search('上一期12月5日至8日')),['2','1']);
+  assert.equal(search('12月5日@阿明击杀最多').summary.value,10);
+  assert.equal(search('@阿明12月5日平均击杀').summary.sampleCount,2);
+  const ranking=search('12月5日至8日队友同场排行');
+  assert.equal(ranking.items[0].count,4);
+  assert.equal(search(ranking.spec.scopeText+'我和@阿明对比').summary.sampleCount,4);
+  assert.equal(search('12月5日危险度大于149.5胜率').matchedCount,2);
+  assert.equal(search('危险度大于12.5胜率').spec.filters.minHazard,12.5);
+  assert.equal(search('喇叭镭射5.1ch胜率').spec.period,null);
+  assert.equal(search('2026-12-05至2027-01-02胜率').matchedCount,5);
+  assert.equal(search('2024年2月29日胜率').status,'no_matches');
+  assert.equal(search('12月5日和昨天胜率').status,'scope_conflict');
+  for(const q of ['2026-02-29','12月32日','2月30日','13/01','12月8日至5日','12月5日到','12月5日到12月','12.5-','2026-12','12月']){
+    const r=search(q+'击杀最多');
+    assert.equal(r.status,'invalid_date',q);
+    assert.equal(r.summary,null);assert.equal(r.matchedCount,0);
+    assert.equal(r.tags.length,0);
+  }
+});
+
+test('two shifts back, exact IDs and picker suggestions never fall through to a different shift',()=>{
+  const e=createEngine(),d=contestArchive();
+  for(const s of d.shifts){
+    s.start='2026-10-01T00:00:00Z';s.end='2026-10-03T00:00:00Z';s.stage={name:'鲑坝'};
+  }
+  for(const q of ['上上期','上上期击杀最多','上上期排班胜率','上上期的排班','上上个排班胜率','上上期队友同场排行','two shifts ago']){
+    const r=e.search(q,d,'c');
+    assert.equal(r.spec.shiftId,'r',q);assert.equal(r.matchedCount,1);
+    assert.ok(r.tags.includes('范围：上上期'));
+  }
+  assert.equal(e.search('上上期击杀最多',d,'b').status,'no_previous_shift');
+  assert.equal(e.search('上上期和上一期胜率',d,'c').status,'scope_conflict');
+  for(const q of ['上上上期击杀最多','上两期胜率','上上周胜率','下下期搬蛋','前3期平均击杀','排班击杀最多']){
+    const r=e.search(q,d,'c');
+    assert.match(r.message,/选排班/,q);assert.equal(r.matchedCount,0);assert.equal(r.items.length,0);
+  }
+  const list=e.suggest('击杀最多排班',d);
+  assert.deepEqual(Array.from(list,x=>x.shiftId),['c','b','r']);
+  assert.equal(list[0].start,4);
+  assert.match(list[0].insertText,/2026-10-01 08:00.*10-03 08:00.*团队打工竞赛.*鲑坝/);
+  for(const q of ['当前排班','上期的排班','上上期排班']){
+    assert.equal(e.suggest(q,d).some(x=>x.type==='shift'),false,q);
+  }
+  const options={defaultScope:'chosen_shift',pickedShiftId:'c'};
+  const result=e.search('我和@阿明对比',d,'r',options);
+  assert.equal(result.spec.scope,'chosen_shift');
+  assert.equal(result.summary.sampleCount,2);
+  assert.equal(result.summary.rows.find(row=>row.metric.key==='me.eggs').me,40.5);
+  assert.deepEqual(ids(e.search('本期记录',d,'r',options)),['r1']);
+  assert.equal(e.search('全部胜率',d,'r',options).matchedCount,4);
+  assert.equal(e.search('2026-10-01胜率',d,'r',options).matchedCount,4);
+  assert.equal(e.search('胜率',d,'r',{...options,pickedShiftId:'stale'}).status,'missing_shift');
+});
+
 test('evening and calendar windows use UTC+8, keep original numbering and count only in-window exclusions', () => {
   const e=createEngine();
   const options={now:Date.parse('2026-12-12T13:45:00Z'),defaultScope:'current_shift'};
@@ -1746,7 +1826,8 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     '用滚筒的场次','滚筒击杀最多','滚筒最低击杀','赞气弹击杀','@阿明用窄域标记枪击杀最多','我和@阿明用滚筒谁击杀更多',
     '金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
     '平均团队红蛋','危险度高于500胜率','未知问题','我和阿明对比','@阿明平均搬蛋','@阿明','@小明的胜率',
-    '今晚胜率','上一期平均分','这一期的记录','上周记录','本周记录','昨晚','上一期队友排行','今天和昨天胜率']) {
+    '今晚胜率','上一期平均分','这一期的记录','上周记录','本周记录','昨晚','上一期队友排行','今天和昨天胜率',
+    '上上期击杀最多','上上上期胜率','2026-10-01至2026-10-15胜率','12月32日','排班击杀最多']) {
     ui.run(query); check(results.innerHTML);
   }
   const query = queries[4];

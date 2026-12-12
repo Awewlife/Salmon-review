@@ -192,7 +192,8 @@ window.SalmonSearch = (() => {
     const row = guideRow;
     switch (page) {
       case 'scope':
-        return row('排班', ['全部历史','本期','上一期'], '「本期」或「这一期」跟随总览选中的排班。「上一期」指它之前最近一次已保存的排班。')
+        return row('排班', ['全部历史','本期','上一期','上上期','选排班'], '以总览选中的排班为准，往前数一或两期已保存的排班。输入「排班」也能按日期、模式和地图选择。')
+          + row('指定日期', ['12月5日','12月5日至12月8日','12.5-12.8','2026-12-05 ~ 2026-12-08'], '按 UTC+8 的开局时间筛选，包含首尾两天。省略年份时按今年计算，跨年请写明两端年份。')
           + row('日期', vocab.dates, '日期按 UTC+8 计算，每周从周一开始。')
           + row('晚间', vocab.evenings, '只看当天 18:00 到午夜之前开始的场次。')
           + `<p class="guide-example">可以同时限定排班和时间。例如「本期今晚搬蛋前 3 场」只统计两者重叠的场次。</p>`;
@@ -401,7 +402,7 @@ window.SalmonSearch = (() => {
     const choosing = result.status === 'ambiguous_teammate';
     const rows = choosing ? result.spec.choices.map(player => ({player, count:player.count})) : result.items;
     const action = result.spec.filters.rule === 'TEAM_CONTEST' ? '对比竞赛表现'
-      : result.spec.period || result.spec.scope === 'previous_shift' ? '对比该时段表现'
+      : result.spec.period || ['previous_shift','chosen_shift'].includes(result.spec.scope) ? '对比该时段表现'
       : result.spec.scope === 'current_shift' ? '对比本期表现' : '对比同场表现';
     return `<div class="search-result-list">${rows.map(({player, rank, count, rate}, i) =>
       `<button type="button" class="search-person" data-search-person="${i}">`
@@ -438,7 +439,7 @@ window.SalmonSearch = (() => {
     if (result.status === 'ambiguous_teammate' && result.spec.choices) {
       return tagsHtml + renderHeadline(result) + renderTeammates(result);
     }
-    if (result.spec?.problem || result.spec?.scopeConflict || result.status === 'no_previous_shift') {
+    if (result.spec?.problem || result.spec?.scopeError || result.spec?.scopeConflict || result.status === 'no_previous_shift') {
       return tagsHtml + renderHeadline(result);
     }
     const isEmpty = !result.ok || result.kind === 'empty'
@@ -510,6 +511,32 @@ window.SalmonSearch = (() => {
   let completion = null;
   let searchGuide = null;
   let playerResult = null;
+  let pickedShiftId = null;
+
+  function updateShiftButton(dialog) {
+    const button = dialog.querySelector('#search-shift-picker');
+    if (!button) return;
+    const options = window.SalmonSearchEngine.shiftOptions(window.SALMON_DATA);
+    const item = options.find(s=>s.shiftId===pickedShiftId);
+    button.disabled = !options.length;
+    button.setAttribute('aria-pressed',String(!!pickedShiftId));
+    button.textContent = item ? [item.dates.slice(5,10).replace('-','/'),item.stage].filter(Boolean).join(' · ') : '选排班';
+    button.title = item?.insertText ?? '选排班';
+  }
+
+  function replaceWrittenScope(input) {
+    for (const node of [...input.childNodes]) {
+      const value = node.dataset?.guideQuery ?? node.data;
+      if (!value || value.normalize('NFKC').length !== value.length) continue;
+      const {scopeSpans} = window.SalmonSearchEngine.parseQuery(value,window.SALMON_DATA,getCurrentShiftId());
+      if (!scopeSpans?.length) continue;
+      if (node.dataset?.guideQuery) { node.remove(); continue; }
+      const leading = value.length - value.trimStart().length;
+      for (const [start,end] of scopeSpans.sort((a,b)=>b[0]-a[0])) {
+        node.deleteData(leading+start,end-start);
+      }
+    }
+  }
 
   function focusQuery(input) {
     if (!input) return;
@@ -564,10 +591,12 @@ window.SalmonSearch = (() => {
     if (!input || !menu || !list) return null;
     const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼', stage:'地图', teammate:'队友'};
     let items = [], active = 0, composing = false, source = null;
+    const shiftButton = dialog.querySelector('#search-shift-picker');
 
     function dismiss() {
       if (menu.hidden) return false;
       menu.hidden = true;
+      shiftButton?.setAttribute('aria-expanded','false');
       items = [];
       source = null;
       input.setAttribute('aria-expanded', 'false');
@@ -597,20 +626,51 @@ window.SalmonSearch = (() => {
       items = window.SalmonSearchEngine?.suggest(run.node.data, window.SALMON_DATA, run.offset) ?? [];
       if (!items.length) return;
       source = run.node;
+      showOptions();
+    }
+
+    function showOptions() {
+      const shifts = items[0]?.type === 'shift';
+      shiftButton?.setAttribute('aria-expanded',String(shifts));
       list.innerHTML = items.map((item, index) =>
         `<div class="search-option" id="search-option-${index}" role="option" data-index="${index}" aria-selected="false">`
-        + (item.player ? identity(item.player) : `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`)
+        + (item.type === 'shift'
+          ? `<span class="search-shift-dates">${esc(item.dates)}</span><span class="search-shift-mode">${esc(item.mode)}</span><span class="search-shift-stage">${esc(item.stage)}</span>`
+          : (item.player ? identity(item.player) : `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`)
         + (item.alias ? `<span class="search-option-alias" translate="no">${esc(item.alias)}</span>` : '')
         + (item.player ? `<span class="search-option-alias">同场 ${item.player.count} 场</span>` : '')
-        + `<span class="search-option-type">${labels[item.type]}</span></div>`
+        + `<span class="search-option-type">${labels[item.type]}</span>`) + '</div>'
       ).join('');
       menu.hidden = false;
       input.setAttribute('aria-expanded', 'true');
-      select(0);
+      select(shifts ? Math.max(0,items.findIndex(s=>s.shiftId===pickedShiftId)) : 0);
     }
+
+    function openShifts() {
+      dismiss();
+      items = window.SalmonSearchEngine.shiftOptions(window.SALMON_DATA);
+      if (!items.length) return;
+      input.focus({preventScroll:true});
+      dialog.querySelector('.search-body').scrollTop = 0;
+      showOptions();
+    }
+    shiftButton?.addEventListener('click',openShifts);
 
     function accept(index) {
       const item = items[index];
+      if (item?.type === 'shift') {
+        if (source?.parentNode === input) {
+          source.deleteData(item.start,item.end-item.start);
+          document.getSelection()?.collapse(source,item.start);
+        }
+        replaceWrittenScope(input);
+        pickedShiftId = item.shiftId;
+        const checked = dialog.querySelector('input[name="search-scope"]:checked');
+        if (checked) checked.checked = false;
+        updateShiftButton(dialog);
+        run(input.textContent);
+        return;
+      }
       if (!item || source?.parentNode !== input) return dismiss();
       chipSelection = null;
       insertName(input, source, item);
@@ -619,6 +679,7 @@ window.SalmonSearch = (() => {
 
     function enter() {
       const item = items[active];
+      if (item?.type === 'shift') return accept(active);
       const submit = !item || source.data.slice(item.start, item.end) === item.insertText;
       if (item) accept(active);
       if (submit) dialog.querySelector('#search-form').requestSubmit();
@@ -665,7 +726,7 @@ window.SalmonSearch = (() => {
       if (row) accept(Number(row.dataset.index));
     });
     dialog.addEventListener('close', () => { composing = false; dismiss(); });
-    return { dismiss, update, isComposing: () => composing };
+    return { dismiss, update, openShifts, isComposing: () => composing };
   }
 
   // Guide buttons append rather than replacing selected text. Opening search
@@ -737,7 +798,10 @@ window.SalmonSearch = (() => {
       const tab = e.target.closest('[data-guide-tab]');
       if (tab) show(tab);
       const button = e.target.closest('[data-guide-word]');
-      if (button) appendGuideWord(dialog.querySelector('#search-input'), button);
+      if (button?.dataset.guideWord === '选排班') {
+        dismiss();
+        completion?.openShifts();
+      } else if (button) appendGuideWord(dialog.querySelector('#search-input'), button);
     });
     guide.addEventListener('keydown', e => {
       if (e.target !== current) return;
@@ -772,7 +836,8 @@ window.SalmonSearch = (() => {
         + `<div class="search-scope-switch" role="radiogroup" aria-labelledby="search-scope-label" aria-describedby="search-scope-note">`
         + `<label><input type="radio" name="search-scope" value="all" checked><span>全部</span></label>`
         + `<label><input type="radio" name="search-scope" value="current_shift"><span>当期</span></label></div>`
-        + `<span id="search-scope-note">输入「今晚」「上一期」等范围时，以问题为准。</span></div>`
+        + `<button type="button" id="search-shift-picker" aria-controls="search-options" aria-haspopup="listbox" aria-expanded="false">选排班</button>`
+        + `<span id="search-scope-note">问题中的排班或日期优先。</span></div>`
         + renderGuideShell()
         + `<div class="search-chips" role="group" aria-label="快捷示例问题">${chipsHtml}</div>`
         + `<div id="search-results" aria-live="polite">${renderInitialGuide()}</div>`
@@ -782,6 +847,7 @@ window.SalmonSearch = (() => {
       if (chipsWrap) chipsWrap.innerHTML = chipsHtml;
     }
 
+    updateShiftButton(dialog);
     if (wiredDialog !== dialog) {
       wiredDialog = dialog;
       completion = bindCompletion(dialog);
@@ -794,7 +860,10 @@ window.SalmonSearch = (() => {
       window.addEventListener('resize', hideTip);
 
       dialog.addEventListener('change', e => {
-        if (e.target?.name === 'search-scope') run(dialog.querySelector('#search-input').textContent, {keepGuide:true});
+        if (e.target?.name !== 'search-scope') return;
+        pickedShiftId = null;
+        updateShiftButton(dialog);
+        run(dialog.querySelector('#search-input').textContent, {keepGuide:true});
       });
 
       dialog.addEventListener('submit', e => {
@@ -867,7 +936,7 @@ window.SalmonSearch = (() => {
       input.textContent = String(rawText ?? '');
     }
 
-    if (!text) {
+    if (!text && !pickedShiftId) {
       if (resultsEl) resultsEl.innerHTML = renderInitialGuide();
       return null;
     }
@@ -883,8 +952,8 @@ window.SalmonSearch = (() => {
           return node.dataset?.guideQuery ?? node.textContent;
         }).join('')
         : text;
-      const defaultScope = dialog?.querySelector('input[name="search-scope"]:checked')?.value ?? 'all';
-      result = engine.search(chipSelection?.query ?? query, window.SALMON_DATA, getCurrentShiftId(), {defaultScope});
+      const defaultScope = pickedShiftId ? 'chosen_shift' : dialog?.querySelector('input[name="search-scope"]:checked')?.value ?? 'all';
+      result = engine.search(chipSelection?.query ?? (query || '记录'), window.SALMON_DATA, getCurrentShiftId(), {defaultScope,pickedShiftId});
       if (result.kind === 'teammates' || result.spec.choices) playerResult = result;
     } else {
       result = {

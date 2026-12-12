@@ -247,7 +247,7 @@ window.SalmonSearchEngine = (() => {
     '杀怪', '通过', '通关', '失败', '翻车', '纪录', '记录', '本期', '这期', '全部', '所有',
     '历史', '平均', '场均', '合计', '总共', '一共', '多少', '倒地', '救援', '被救', '救人',
     '鳞片', '金鳞片', '银鳞片', '铜鳞片', '段位', '分数', '点数', '危险度', '头目', '队友',
-    '上一期', '上期', '前一期', '这一期', '当期', '当前排班', '上个排班',
+    '上上期', '上一期', '上期', '前一期', '这一期', '当期', '当前排班', '上个排班',
     '今晚', '今夜', '昨晚', '昨天', '今天', '前天', '本周', '上周', '这周',
     '排行', '排名', '倒数', '个人', '团队', '全队', '单场', '满潮', '干潮', '普通', '狂潮'
   ]);
@@ -674,6 +674,14 @@ window.SalmonSearchEngine = (() => {
     if (!caret || !text) return [];
     const {tokens, maxLength, people} = vocabulary(data);
     const left = text.slice(0, caret);
+    const picker = /(?:选[择擇]?排班|選擇?排班|排班|シフト一覧|\bshifts)$/i.exec(left);
+    if (picker && !/[@＠]$/.test(left.slice(0,picker.index)) &&
+        ![currentShiftCue,previousShiftCue,earlierCue,unsupportedShift].some(re => {
+          const match=re.exec(left);
+          return match && match.index+match[0].length===left.length;
+        })) {
+      return shiftOptions(data).map(item=>({...item,start:picker.index,end:caret}));
+    }
     const candidates = suggestPlayers(left, people);
     if (candidates) return candidates;
     if (/(?:翻[车車]|最高|最多|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
@@ -722,8 +730,10 @@ window.SalmonSearchEngine = (() => {
     const f = s.filters || DEFAULT_FILTERS;
     const tags = [];
     if (s.scope === 'current_shift') tags.push('范围：当前排班');
-    else if (s.scope === 'previous_shift') tags.push('范围：上一期');
+    else if (s.scope === 'previous_shift') tags.push(s.steps===2 ? '范围：上上期' : '范围：上一期');
+    else if (s.scope === 'chosen_shift') tags.push('范围：指定排班');
     else if (!s.period) tags.push('范围：全部历史');
+    if (s.shiftCaption) tags.push(s.shiftCaption);
     if (s.period) tags.push(`范围：${s.period.name}`, s.period.caption);
     if (s.excludeInvalid !== false) tags.push('排除掉线与不完整局');
     if (f.rule && Object.hasOwn(ALIASES.rules, f.rule)) tags.push('模式：' + ALIASES.rules[f.rule][0]);
@@ -788,8 +798,8 @@ window.SalmonSearchEngine = (() => {
     return result;
   }
 
-  const currentShiftCue = /当前排班|當前排班|目前排班|本次排班|本排班|这个排班|這個排班|这一期|這一期|本期|当期|當期|这期|這期|本轮|今シフト|このシフト|現在のシフト|(?:current|this)\s*shift/;
-  const previousShiftCue = /上一期|上期|前一期|上一次排班|上次排班|上一个排班|上一個排班|上个排班|上個排班|上轮|前回のシフト|前のシフト|(?:previous|last)\s*shift/;
+  const currentShiftCue = /当前排班|當前排班|目前排班|本次排班|本排班|这个排班|這個排班|(?:这一期|這一期|本期|当期|當期|这期|這期)(?:的?排班)?|本轮|今シフト|このシフト|現在のシフト|(?:current|this)\s*shift/;
+  const previousShiftCue = /(?:上一期|上期|前一期)(?:的?排班)?|上一次排班|上次排班|上一个排班|上一個排班|上个排班|上個排班|上轮|前回のシフト|前のシフト|(?:previous|last)\s*shift/;
   const allHistoryCue = /全部历史|全部歷史|全历史|历史记录|历史|歷史|全部|所有|all\s*time/;
   const calendarPeriods = [
     {name:'今晚', cue:/今天晚上|今日晚上|今晚|今夜|今晩|\btonight\b/, evening:true},
@@ -821,31 +831,103 @@ window.SalmonSearchEngine = (() => {
     };
   }
 
+  // Parse dates before any numbers can be interpreted as a weapon, rank or
+  // hazard. A missing year uses the current UTC+8 year, then the start year.
+  const dateText = String.raw`(?:(?:\d{4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}(?:\s*[日号號])?|\d{4}\.\d{1,2}\.\d{1,2}|(?:\d{4}[-/])?\d{1,2}[-/]\d{1,2})`;
+  const dateJoin = '至(?!少|多)|到|[~〜–—-]|to(?=\\s*\\d)';
+  // A month.day shorthand is only unambiguous in an interval. Leave decimal
+  // hazards and names such as 5.1ch alone when they occur on their own.
+  const monthDotDay = /\d{1,2}\.\d{1,2}/.source;
+  const dateStart = dateText + '|' + monthDotDay + '(?=\\s*(?:' + dateJoin + '))';
+  const dateEnd = dateText + '|' + monthDotDay + '|' + /\d{1,2}(?:\s*[日号號])?(?!\s*[年月./])/.source;
+  const dateCue = new RegExp(`(?<![\\d./-])(${dateStart})(?!\\d)(?:\\s*(${dateJoin})\\s*(${dateEnd})?(?!\\d))?`);
+  const incompleteDate = /(?:\d+\s*[年月日号號]|\d{4}[-/.]\d|(?<![\d.])\d+\/\d+)/;
+  const earlierCue = /上\s*上\s*(?:一?期(?:的?排班)?|一?[个個次]排班|排班|轮)|前々回のシフト|\btwo shifts ago\b/;
+  const unsupportedShift = /(?:上\s*){3,}(?:一?期(?:的?排班)?|一?[个個次]?排班|轮)|(?:上|前|最近|下+)\s*[零二两兩三四五六七八九十\d]+\s*(?:期|[个個次]?排班)|下+期/;
+
+  function datePeriod(m, now) {
+    const offset = 8*3600000, day = 86400000;
+    function parse(value, year, month) {
+      const parts = value.match(/\d+/g).map(Number);
+      const d = parts.pop(), mo = parts.pop() ?? month, y = parts.pop() ?? year;
+      const instant = new Date(Date.UTC(y,mo-1,d));
+      if (instant.getUTCFullYear()!==y || instant.getUTCMonth()!==mo-1 || instant.getUTCDate()!==d) return null;
+      return {y,mo,ms:instant.getTime(),label:instant.toISOString().slice(0,10)};
+    }
+    const first = parse(m[1],new Date(Number(now)+offset).getUTCFullYear());
+    if (!first || (m[2] && !m[3])) return null;
+    const last = m[3] ? parse(m[3],first.y,first.mo) : first;
+    if (!last || last.ms < first.ms) return null;
+    const label = last.ms === first.ms ? first.label : `${first.label} – ${last.label}`;
+    return {name:'指定日期',text:m[0],caption:label+' · UTC+8',start:first.ms-offset,end:last.ms+day-offset};
+  }
+
+  function shiftDates(shift) {
+    const format = value => {
+      const ms=Date.parse(value);
+      return Number.isFinite(ms) ? new Date(ms+8*3600000).toISOString().slice(0,16).replace('T',' ') : '';
+    };
+    const from=format(shift.start), to=format(shift.end);
+    return [from,to.slice(0,4)===from.slice(0,4) ? to.slice(5) : to].filter(Boolean).join(' – ');
+  }
+
+  function shiftOptions(data) {
+    return (data?.shifts ?? []).map(shift => {
+      const dates=shiftDates(shift);
+      const mode=ALIASES.rules[shift.rule]?.[0] ?? '';
+      const stage=shift.stage?.name ?? '';
+      return {type:'shift',shiftId:shift.id,dates,mode,stage,insertText:[dates,mode,stage].filter(Boolean).join(' · ')};
+    });
+  }
+
+  const scopeErrors = {
+    invalid_date:'请检查日期和先后顺序。可输入「12月5日」或「12月5日至12月8日」，跨年时请写明年份。',
+    unsupported_shift:'请点「选排班」指定更早的排班，或输入日期区间，例如「12月5日至12月8日」。',
+    select_shift:'请点「选排班」或输入「排班」后从列表选择，也可以输入日期区间。',
+    missing_shift:'找不到所选排班，请重新选择排班或输入日期区间。'
+  };
+
   function parseScope(spec, matchRegex, data, selectedId, options) {
     const read = re => matchRegex(re, m => `scope:${m[0]}`)?.[0];
+    const now = options.now ?? Date.now();
+    if (read(unsupportedShift) || read(/上{2,}(?:一?[周週]|个星期)/)) { spec.scopeError='unsupported_shift'; return; }
+    const earlier = read(earlierCue);
     const previous = read(previousShiftCue), current = read(currentShiftCue);
     const all = read(allHistoryCue);
     const periods = calendarPeriods.filter(period => read(period.cue));
-    if ((previous && current) || periods.length > 1) {
+    const date = matchRegex(dateCue, m => 'scope:'+m[0]);
+    const explicit = date && datePeriod(date,now);
+    if ((date && !explicit) || read(incompleteDate)) { spec.scopeError='invalid_date'; return; }
+    if (read(/(?:选[择擇]?|選擇?)?排班|シフト一覧|\bshifts\b/i)) { spec.scopeError='select_shift'; return; }
+    if ([earlier, previous, current].filter(Boolean).length > 1 || periods.length + Number(!!date) > 1 || read(dateCue)) {
       spec.scopeConflict = true;
       return;
     }
-    if (periods.length) spec.period = calendarRange(periods[0], options.now ?? Date.now());
+    spec.period = explicit || (periods.length ? calendarRange(periods[0],now) : null);
     // A written scope overrides the switch. A named shift and a calendar
     // range can also be supplied together to select their intersection.
     const shifts = data?.shifts ?? [];
     const id = selectedId ?? shifts[0]?.id ?? null;
-    if (previous) {
+    if (earlier || previous) {
       spec.scope = 'previous_shift';
+      spec.steps = earlier ? 2 : 1;
       const i = shifts.findIndex(s => s.id === id);
-      spec.shiftId = i < 0 ? null : shifts[i+1]?.id ?? null;
+      const shift = i < 0 ? null : shifts[i+spec.steps];
+      spec.shiftId = shift?.id ?? null;
+      if (shift) spec.shiftCaption = shiftDates(shift);
+    } else if (!current && !all && !spec.period && options.defaultScope === 'chosen_shift') {
+      const shift = shifts.find(s => s.id === options.pickedShiftId);
+      if (!shift) { spec.scopeError='missing_shift'; return; }
+      spec.scope = 'chosen_shift';
+      spec.shiftId = shift.id;
+      spec.shiftCaption = [shiftDates(shift), ALIASES.rules[shift.rule]?.[0], shift.stage?.name].filter(Boolean).join(' · ');
     } else if (current || (!all && !spec.period && options.defaultScope === 'current_shift')) {
       spec.scope = 'current_shift';
       spec.shiftId = id;
     } else if (spec.period) {
       spec.scope = 'time_range';
     }
-    spec.scopeText = [previous || current || (!spec.period && all ? '全部' : ''), spec.period?.name].filter(Boolean).join('');
+    spec.scopeText = [earlier || previous || current || (!spec.period && all ? '全部' : ''), spec.period?.text ?? spec.period?.name].filter(Boolean).join('');
   }
 
   // Resolve an exact saved nickname. A shorter nickname must not match a
@@ -879,7 +961,7 @@ window.SalmonSearchEngine = (() => {
   }
 
   function endsPlayerName(rest) {
-    return playerTail.test(rest) || scopeFollowsPlayer.test(rest);
+    return playerTail.test(rest) || scopeFollowsPlayer.test(rest) || earlierCue.exec(rest)?.index===0 || dateCue.exec(rest)?.index===0;
   }
 
   function namedPlayer(text, people, explicit) {
@@ -946,6 +1028,9 @@ window.SalmonSearchEngine = (() => {
     const matched = [];
     const mark = (start, end, label) => {
       remaining = consumeSpan(remaining, start, end);
+      // Keep the exact ranges so picking a replacement shift can remove
+      // just the old scope, preserving mentions and the rest of the question.
+      if (label?.startsWith('scope:')) (spec.scopeSpans ??= []).push([start,end]);
       if (label) matched.push(label);
     };
     const matchRegex = (re, labelFn) => {
@@ -980,6 +1065,7 @@ window.SalmonSearchEngine = (() => {
 
     // 1. Scope
     parseScope(spec, matchRegex, data, currentShiftId, options);
+    if (spec.scopeError || spec.scopeConflict) return spec;
 
     for (const entry of buildAliasEntries(ALIASES.rules)) {
       const hit = findToken(remaining, entry.norm);
@@ -1639,7 +1725,7 @@ window.SalmonSearchEngine = (() => {
   // Statistics use jobs. The timeline supplies the numbering shown by the
   // overview and detail routes, including gaps left by disconnected players.
   function searchScope(data, spec) {
-    const byShift = spec.scope === 'current_shift' || spec.scope === 'previous_shift';
+    const byShift = ['current_shift','previous_shift','chosen_shift'].includes(spec.scope);
     const shifts = (data?.shifts ?? []).filter(s => !byShift || s.id === spec.shiftId);
     const {period} = spec;
     const inScope = j => {
@@ -1773,6 +1859,13 @@ window.SalmonSearchEngine = (() => {
   function executeQuery(rawSpec, data) {
     const spec = normalizeSpecForExecution(rawSpec);
     const tags = spec.tags;
+    if (spec.scopeError || spec.scopeConflict || (spec.scope==='previous_shift' && !spec.shiftId)) {
+      const status = spec.scopeError || (spec.scopeConflict ? 'scope_conflict' : 'no_previous_shift');
+      const message = scopeErrors[status] ?? (spec.scopeConflict ? '请只指定一个排班和一个时间范围。'
+        : '没有更早的对应排班。请点「选排班」或输入日期区间。');
+      return {spec,ok:false,status,kind:'empty',items:[],tags:[],summary:null,tieCount:0,
+        totalCandidateJobs:0,matchedCount:0,excludedCount:0,excludedReasons:[],message};
+    }
     const {validJobs, ...scope} = searchScope(data, spec);
 
     if (!data?.jobs?.length) {
@@ -1794,14 +1887,10 @@ window.SalmonSearchEngine = (() => {
     const context = {spec, ...scope, tags, items:[], tieCount:0};
     const empty = (status, message) => ({...context, ok:status === 'no_matches', status,
       kind:'empty', matchedCount:0, summary:null, message});
-    if (spec.scopeConflict) return {...empty('scope_conflict','请只指定一个排班和一个时间范围。'),tags:[],excludedCount:0,excludedReasons:[]};
     if (spec.problem === 'unsupported_player_metric' && spec.metric?.key === 'boss.me') {
       return empty(spec.problem, `NSO 只提供队友的总击杀数，无法按怪物种类细分。${spec.metric.boss}的击杀数只能查自己或全队。`);
     }
     if (spec.problem) return empty(spec.problem, playerProblems[spec.problem]);
-    if (spec.scope === 'previous_shift' && !spec.shiftId) {
-      return empty('no_previous_shift','所选排班之前没有已保存的排班。');
-    }
     if (spec.filters.teammate && !spec.player) {
       const choices = vocabulary(data).people.names.get(normalize(spec.filters.teammate));
       if (!choices?.size) return empty('unknown_teammate',playerProblems.unknown_teammate);
@@ -2203,6 +2292,7 @@ window.SalmonSearchEngine = (() => {
     QUICK_QUERIES,
     quickQueries,
     guideVocabulary,
+    shiftOptions,
     weaponAssignments,
     suggest,
     describeSpec,
