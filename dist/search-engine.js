@@ -259,7 +259,7 @@ window.SalmonSearchEngine = (() => {
   }
 
   function labelForSubject(metric, subject) {
-    if (metric?.key.startsWith('me.') && subject === 'teammate') {
+    if (subject === 'teammate' && (metric?.key.startsWith('me.') || metric?.key === 'boss.me')) {
       return {...metric, label:metric.label.replace(/^个人/, '队友')};
     }
     return metric;
@@ -1669,6 +1669,9 @@ window.SalmonSearchEngine = (() => {
     const empty = (status, message) => ({...context, ok:status === 'no_matches', status,
       kind:'empty', matchedCount:0, summary:null, message});
     if (spec.scopeConflict) return {...empty('scope_conflict','请只指定一个排班和一个时间范围。'),tags:[],excludedCount:0};
+    if (spec.problem === 'unsupported_player_metric' && spec.metric?.key === 'boss.me') {
+      return empty(spec.problem, `NSO 只提供队友的总击杀数，无法按怪物种类细分。${spec.metric.boss}的击杀数只能查自己或全队。`);
+    }
     if (spec.problem) return empty(spec.problem, playerProblems[spec.problem]);
     if (spec.scope === 'previous_shift' && !spec.shiftId) {
       return empty('no_previous_shift','所选排班之前没有已保存的排班。');

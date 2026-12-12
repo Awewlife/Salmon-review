@@ -703,6 +703,17 @@ test('players are matched by ID across name changes and never merged by nickname
   assert.equal(e.search('@旧名字和@小明同学对比',d).status,'multiple_teammates');
 });
 
+test('teammate Boss breakdowns explain the NSO limitation without hiding supported totals', () => {
+  const e = createEngine(), d = sharedArchive();
+  const result = e.search('这期 @小明#1001 杀了多少个 铁球鱼', d, 'shift-1');
+  assert.equal(result.status, 'unsupported_player_metric');
+  assert.match(result.message, /NSO.*队友的总击杀数.*铁球鱼.*自己或全队/);
+  assert.ok(result.tags.includes('指标：队友击杀（铁球鱼）'));
+  assert.match(e.search('我和旧名字谁击杀高塔鱼更多', d).message, /NSO.*高塔鱼/);
+  assert.doesNotMatch(e.search('@旧名字的平均分', d).message, /NSO/);
+  assert.equal(e.search('这期 @小明#1001 总击杀', d, 'shift-1').summary.value, 5);
+});
+
 test('comparison uses pairwise complete jobs and supports personal statistics, totals and differences', () => {
   const e=createEngine(),d=sharedArchive();
   const profile=e.search('@旧名字的数据',d);
