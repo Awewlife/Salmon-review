@@ -825,7 +825,9 @@ test('completion replaces only the term at the caret and uses the current archiv
   assert.equal(replace('用４Ｋ胜率',3),'用公升4K胜率');
   assert.equal(replace('用小绿的场次',3),'用斯普拉射击枪的场次');
   assert.equal(replace('2场用熊伞',5),'2场用熊先生印章防空伞');
-  assert.equal(engine.suggest('用熊',data).length,8);
+  const bears = engine.suggest('用熊',data);
+  assert.equal(bears.filter(x=>x.type==='weapon').length,8);
+  assert.ok(bears.some(x=>x.type==='family' && x.canonical==='熊武器'));
   assert.equal(engine.suggest('击倒垃圾',data)[0].alias,'垃圾桶');
   assert.equal(engine.suggest('打胖子',data)[0].canonical,'横纲');
   assert.equal(engine.suggest('用螃',data)[0].type,'special');
@@ -926,7 +928,8 @@ test('Salmonid nickname initials work with an old server and the loaded dictiona
   assert.equal(legacy.suggest('车',d)[0].canonical,'铁板鱼');
   assert.equal(legacy.suggest('击杀垃',d)[0].canonical,'垫肩飞鱼');
   assert.equal(legacy.suggest('伞',d)[0].canonical,'蝙蝠鱼');
-  assert.equal(legacy.suggest('用伞',d)[0].type,'weapon');
+  assert.equal(legacy.suggest('用伞',d)[0].type,'family');
+  assert.equal(legacy.suggest('击杀伞',d)[0].canonical,'蝙蝠鱼');
   assert.equal(legacy.suggest('在塔',d)[0].type,'stage');
   assert.equal(legacy.suggest('翻车',d).length,0);
   const custom=createEngine({aliases:'铁板鱼=车、铲车\n高塔鱼=高楼、烟囱\n横纲=拳手、胖子'});
@@ -949,6 +952,98 @@ test('weapon families match full NSO names, but a full name or Grizzco shorthand
   assert.deepEqual(find('用滚筒的场次'), jobs.slice(0, 5).map(j => j.id).sort());
   assert.deepEqual(find('用斯普拉滚筒的场次'), ['斯普拉滚筒']);
   assert.deepEqual(find('用熊滚的场次'), ['熊先生印章滚筒']);
+});
+
+test('preferred slang is consistent between the guide, suggestions and typed searches', () => {
+  const e = createEngine(), d = {jobs:[]};
+  const expected = {
+    stage: {新卷堡:'卷堡', 麦年海洋发电所:'发电所', 生筋子系统交流道遗址:'大马路', 时不知鲑烟熏工房:'工坊', 蛮颓大巨蛋:'巨蛋'},
+    weapon: {
+      '.52加仑':'52', '.96加仑':'96', 喷射清洁枪:'蓝管', 'N-ZAP85':'85', 窄域标记枪:'针管',
+      太空射击枪:'大绿', 开瓶喷泉枪:'香槟', 碳纤维滚筒:'碳刷', 宽滚筒:'宽刷', 电动马达滚筒:'重刷',
+      可变式滚筒:'钢笔', '14式竹筒枪·甲':'竹狙', 高压油管枪:'油管', 满溢泡澡泼桶:'浴缸', 爆炸泼桶:'重桶',
+      溅镀枪:'牙刷', 双重清洁枪:'红双', '四重弹跳手枪 黑':'四滚', 开尔文525:'525', 特工配件:'间谍伞',
+      '24式可替换伞·甲':'竹伞', 'S-BLAST92':'92', 巴勃罗:'小巴', 邦普V:'重弓', 三发猎鱼弓:'长弓', '巨齿刮水刀 薄荷':'牙膏'
+    },
+    special: {喷射背包:'飞机'}
+  };
+  for (const [type, names] of Object.entries(expected)) {
+    const guide = new Map(e.guideVocabulary(d).names(type).map(item=>[item.canonical,item.nickname]));
+    for (const [name,alias] of Object.entries(names)) {
+      assert.equal(guide.get(name),alias,name);
+      assert.equal(e.suggest(name,d)[0].alias,alias,name);
+      assert.equal(e.suggest(alias,d)[0].canonical,name,alias);
+      assert.equal(e.parseQuery(alias+'胜率',d).filters[type],name,alias);
+    }
+  }
+  assert.equal(e.parseQuery('紅雙胜率',d).filters.weapon,'双重清洁枪');
+  assert.ok(!e.suggest('红双',d).some(item=>item.canonical==='溅镀枪'));
+  assert.equal(e.parseQuery('三弓',d).filters.weapon,null);
+  assert.equal(e.suggest('三弓',d).length,0);
+  assert.equal(e.suggest('五弓',d)[0].canonical,'邦普V');
+  for (const q of ['危险度85胜率','危险度大于92','第52场','搬蛋前85','击杀前92场']) {
+    assert.equal(e.parseQuery(q,d).filters.weapon,null,q);
+  }
+});
+
+test('each saved main weapon matches its handbook class, including localized forms and Grizzco overlap', () => {
+  const ctx = vm.createContext({window:{}});
+  for (const name of ['i18n-catalog','reference-i18n','i18n','reference-data','search-engine']) {
+    vm.runInContext(distSource(name+'.js'),ctx);
+  }
+  const {SalmonReferenceData:ref, SalmonSearchEngine:e, SalmonI18n:i18n} = ctx.window;
+  const classes = Array.from(ref.weapons).filter(group=>group.name!=='Miscellaneous');
+  const names = classes.flatMap(group=>group.rows.map(row=>row[0]));
+  const jobs = names.map(name=>makeJob({id:name,me:{weapons:[{name}]}}));
+  const data = {jobs};
+  const guide = e.guideVocabulary(data);
+  assert.equal(guide.names('family').length, classes.length+1);
+  for (const group of classes) {
+    const r=e.search('用'+group.name+'的场次',data);
+    const matched=jobs.filter(j=>e.weaponAssignments(j,r.spec).length).map(j=>j.id);
+    assert.deepEqual(matched, Array.from(group.rows,row=>row[0]), group.name);
+    assert.equal(r.matchedCount,matched.length,group.name);
+    const options=e.suggest(group.name,data).filter(item=>item.type==='weapon');
+    assert.equal(options.length,group.rows.length,group.name);
+  }
+  const bears = e.search('用熊武器的场次',data);
+  assert.equal(bears.matchedCount,8);
+  assert.deepEqual(ids(bears).sort(),names.filter(n=>n.startsWith('Grizzco ')).sort());
+  for (const lang of ['zh-TW','en','ja']) {
+    i18n.set(lang);
+    for (const item of guide.names('family')) {
+      assert.equal(e.parseQuery(item.insertText+'胜率',data).filters.weapon,item.canonical,item.insertText);
+    }
+  }
+});
+
+test('weapon class queries count jobs once and never consume more specific names or Salmonid aliases', () => {
+  const e=createEngine(), slots=(...names)=>names.map(name=>({name}));
+  const d={jobs:[
+    makeJob({id:'slosh',me:{weapons:slots('熊先生印章泼桶','满溢泡澡泼桶','墨瀑淋')}}),
+    makeJob({id:'splatling',me:{weapons:slots('桶装旋转枪','审查者','圆珠笔')}}),
+    makeJob({id:'blaster',me:{weapons:slots('S-BLAST92')}}),
+    makeJob({id:'dual',me:{weapons:slots('四重弹跳手枪 黑')}}),
+    makeJob({id:'charger',me:{weapons:slots('公升4K')}})
+  ]};
+  d.jobs[1].players[1].weapons=slots('熊先生印章泼桶');
+  for (const [alias,id] of [['桶','slosh'],['双枪','dual'],['泡','blaster'],['狙','charger'],['加特林','splatling'],['熊武器','slosh']]) {
+    const item=e.suggest('用'+alias,d)[0];
+    assert.equal(item.type,'family',alias);
+    const result=e.search('用'+alias+'的场次',d);
+    assert.deepEqual(ids(result),[id],alias);
+    assert.ok(result.tags.includes('武器类别：'+item.canonical));
+  }
+  const buckets = Array.from(e.suggest('用桶',d),x=>x.canonical);
+  assert.ok(buckets.indexOf('墨瀑淋')>0 && buckets.indexOf('墨瀑淋')<buckets.indexOf('桶装旋转枪'));
+  assert.ok(e.suggest('用加特林',d).some(x=>x.canonical==='圆珠笔'));
+  assert.equal(e.suggest('熊武器',d).filter(x=>x.type==='weapon').length,8);
+  assert.equal(e.search('打垃圾桶最多',d).spec.filters.weapon,null);
+  assert.equal(e.search('用桶打垃圾桶最多',d).spec.filters.boss,'垫肩飞鱼');
+  assert.equal(e.search('用泡泡桶的场次',d).spec.filters.weapon,'满溢泡澡泼桶');
+  assert.equal(e.search('用桶装的场次',d).spec.filters.weapon,'桶装旋转枪');
+  assert.deepEqual(ids(e.search('@阿明用桶的场次',d)),['splatling']);
+  assert.deepEqual(Array.from(e.weaponAssignments(d.jobs[0],e.parseQuery('桶',d)),a=>a.wave),[1,2,3]);
 });
 
 test('record lists, personal bests and current shift do not override one another', () => {
@@ -1482,7 +1577,7 @@ test('completion list owns keys only while active, respects IME and safely inser
   assert.equal(input['aria-expanded'],'true');
   assert.equal(input['aria-activedescendant'],'search-option-0');
   assert.equal(key('ArrowUp'),true);
-  assert.equal(input['aria-activedescendant'],'search-option-7');
+  assert.equal(input['aria-activedescendant'],'search-option-'+(list.children.length-1));
   assert.equal(key('ArrowDown'),true);
   assert.equal(key('ArrowDown'),true);
   assert.equal(list.children[1]['aria-selected'],'true');

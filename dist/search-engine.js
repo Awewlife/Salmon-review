@@ -93,6 +93,109 @@ window.SalmonSearchEngine = (() => {
       [name, [...(nicknames.get(name) ?? []), ...official]])));
   }
 
+  // Use the handbook classes. A Grizzco weapon belongs to its normal class
+  // and also matches the cross-class 熊武器 filter. The first alias is the
+  // preferred hint in Chinese, even for numeric names such as 85 and 525.
+  const weaponsByClass = {
+    '射击枪': {
+      '.52加仑': ['52', '52加仑', '.52'],
+      '.96加仑': ['96', '96加仑', '.96'],
+      '专业模型枪MG': ['银喷', '銀噴', '银模'],
+      '喷射清洁枪': ['蓝管', '藍管', '长枪', '长清洁', 'jet'],
+      'N-ZAP85': ['85', '黑zap', '灰zap', 'zap', 'nzap'],
+      '窄域标记枪': ['针管', '窄域', '針管'],
+      '斯普拉射击枪': ['小绿', '小綠', '小黄', '小黃', '小绿枪', '小綠槍', 'sshot'],
+      '新叶射击枪': ['新叶', '新葉', '若叶', '若葉'],
+      '太空射击枪': ['大绿', '大綠', '太空枪', '太空槍', 'nova'],
+      '顶尖射击枪': ['顶尖', '頂尖', '精英枪', '精英槍'],
+      '广域标记枪': ['广域', '廣域', '喇叭枪'],
+      'H3卷管枪': ['h3', '重管'],
+      'L3卷管枪': ['l3', '轻管'],
+      '开瓶喷泉枪': ['香槟', '开瓶', '開瓶', '香檳']
+    },
+    '滚筒': {
+      '宽滚筒': ['宽刷', '宽滚', '寬滾', '寬刷'],
+      '碳纤维滚筒': ['碳刷', '碳滚', '碳滾', '轻刷', '輕刷'],
+      '电动马达滚筒': ['重刷', '重滚', '重滾', '大滚', '大滾', '马达', '馬達', '钢刷', '鋼刷', 'dynamo'],
+      '可变式滚筒': ['钢笔', '变滚', '變滾', '变刷', '變刷', '鋼筆'],
+      '斯普拉滚筒': ['中刷', '中滚', '中滾', '绿滚', '綠滾', '普通滚筒'],
+      '熊先生印章滚筒': ['熊滚', '熊滾', '熊刷']
+    },
+    '蓄力狙击枪': {
+      '14式竹筒枪·甲': ['竹狙', '竹筒', '竹子'],
+      '鱿快洁α': ['鱿快洁', '魷快潔', '洗洁精', '短狙'],
+      '公升4K': ['4k', '四开', '四開', '公升', '重狙'],
+      '高压油管枪': ['油管', '水管', '水管狙'],
+      'R-PEN/5H': ['铅笔', '鉛筆', '铅笔狙', 'rpen', '5h'],
+      '斯普拉蓄力狙击枪': ['绿狙', '綠狙', '中狙', '斯普拉狙击枪'],
+      '熊先生印章狙击枪': ['熊狙', '熊蓄']
+    },
+    '泼桶': {
+      '满溢泡澡泼桶': ['浴缸', '泡澡桶', '泡泡桶', '澡盆', '泡澡'],
+      '墨瀑淋': ['双管桶', '雙管桶', '双桶'],
+      '爆炸泼桶': ['重桶', '爆炸桶', '爆桶', '火箭桶'],
+      '飞溅泼桶': ['红桶', '紅桶', '普通桶'],
+      '回旋泼桶': ['洗衣机', '洗衣機', '洗衣桶'],
+      '洗笔桶': ['绿桶', '綠桶', '三角桶'],
+      '熊先生印章泼桶': ['熊桶', '熊泼', '熊潑']
+    },
+    '旋转枪': {
+      '圆珠笔': ['圆珠', '圓珠', '圆笔'],
+      '审查者': ['审查', '審查', '铅笔加特林'],
+      '桶装旋转枪': ['中加', '中加特林', '桶装'],
+      '消防栓旋转枪': ['消防栓', '重加', '重加特林'],
+      '斯普拉旋转枪': ['轻加', '輕加', '小加', '轻加特林'],
+      '鹦鹉螺号47': ['鹦鹉螺', '鸚鵡螺', '螺号']
+    },
+    '机动枪': {
+      '溅镀枪': ['牙刷', '牙刷双'],
+      '四重弹跳手枪 黑': ['四滚', '四滾', '四滑', '黑四', '四滑双'],
+      '灭熄FF': ['灭熄', '滅熄', 'ff双'],
+      '双重清洁枪': ['红双', '紅雙', '双清', '雙清', '红双枪'],
+      '开尔文525': ['525', '开尔文', '開爾文'],
+      '斯普拉机动枪': ['绿双', '綠雙', '中双', '中雙'],
+      '熊先生印章机动枪': ['熊双', '熊雙', '熊机动', '熊機動']
+    },
+    '防空伞': {
+      '24式可替换伞·甲': ['竹伞', '竹傘', '24伞', '24傘', '替换伞'],
+      '遮阳防空伞': ['中伞', '中傘', '遮阳伞'],
+      '露营防空伞': ['重伞', '重傘', '露营伞', '露營傘', '大伞', '大傘'],
+      '特工配件': ['间谍伞', '間諜傘', '特工伞', '特工傘', '轻伞'],
+      '熊先生印章防空伞': ['熊伞', '熊傘', '熊先生印章防爆伞']
+    },
+    '爆破枪': {
+      '火热爆破枪': ['热泡', '熱泡', '热爆'],
+      '冲涂爆破枪': ['蜡笔', '蠟筆', '蜡笔泡'],
+      '新星爆破枪': ['新星', '白泡', '月亮泡'],
+      '远距爆破枪': ['长泡', '長泡', '远泡'],
+      '快速爆破枪': ['快泡', '速泡'],
+      '快速爆破枪 精英': ['精英泡', '长快泡', '長快泡'],
+      'S-BLAST92': ['92', 's爆', 's泡', 'sblast', 's-blast'],
+      '熊先生印章爆破枪': ['熊炮', '熊爆', '熊泡']
+    },
+    '画笔': {
+      '巴勃罗': ['小巴', '小笔刷', '小筆刷', '毛笔', '毛筆'],
+      '北斋': ['大笔刷', '大筆刷', '北斋刷'],
+      '文森': ['文森刷', '重笔刷']
+    },
+    '弓': {
+      'LACT-450': ['小弓', '轻弓', '輕弓', 'lact'],
+      '三发猎鱼弓': ['长弓', '長弓', '三发弓', '三發弓', '中弓'],
+      '邦普V': ['重弓', '邦普', '五弓', '五发弓'],
+      '熊先生印章猎鱼弓': ['熊弓']
+    },
+    '刮水刀': {
+      '巨齿刮水刀 薄荷': ['牙膏', '薄荷', '薄荷刀', '巨齿刀'],
+      '工作刮水刀': ['电锯', '電鋸', '重刀', '工作刀'],
+      '雨刷刮水刀': ['雨刷', '轻刀', '輕刀', '雨刷刀'],
+      '熊先生印章刮水刀': ['熊刀', '熊刮']
+    }
+  };
+  const classMembers = new Map(Object.entries(weaponsByClass).map(([group, weapons]) =>
+    [group, new Set(Object.keys(weapons))]));
+  classMembers.set('熊武器', new Set(Object.values(weaponsByClass)
+    .flatMap(weapons => Object.keys(weapons)).filter(name => name.startsWith('熊先生印章'))));
+
   const ALIASES = Object.freeze({
     rules: Object.freeze({
       TEAM_CONTEST: ['团队打工竞赛','团队竞赛','打工竞赛','團隊打工競賽','團隊競賽','打工競賽','竞赛','競賽','eggstra work','バイトチームコンテスト','バチコン'],
@@ -100,50 +203,23 @@ window.SalmonSearchEngine = (() => {
       REGULAR: ['常规打工', '常規打工', '普通打工', '一般打工', 'regular shift', '通常バイト']
     }),
     weaponFamilies: Object.freeze({
-      '滚筒': ['滚筒', '滾筒', 'roller', 'rollers', 'ローラー']
+      '射击枪': ['射击枪', '射擊槍', 'shooter', 'shooters', 'シューター'],
+      '滚筒': ['滚筒', '滾筒', 'roller', 'rollers', 'ローラー'],
+      '蓄力狙击枪': ['狙', '狙击枪', '狙擊槍', '蓄力狙擊槍', 'charger', 'chargers', 'チャージャー'],
+      '泼桶': ['桶', '潑桶', 'sloshers', 'スロッシャー'],
+      '旋转枪': ['加特林', '旋轉槍', 'splatling', 'splatlings', 'スピナー'],
+      '机动枪': ['双枪', '雙槍', '機動槍', 'dualies', 'マニューバー'],
+      '防空伞': ['伞', '傘', '防空傘', 'brella', 'brellas', 'シェルター'],
+      '爆破枪': ['泡', '泡枪', '泡槍', '爆破槍', 'blasters', 'ブラスター'],
+      '画笔': ['笔刷', '筆刷', '畫筆', 'brush', 'brushes', 'フデ'],
+      '弓': ['猎鱼弓', '獵魚弓', 'stringer', 'stringers', 'ストリンガー'],
+      '刮水刀': ['刀', 'splatana', 'splatanas', 'ワイパー'],
+      '熊武器': ['熊先生武器', '熊先生印章武器', 'grizzco weapons', 'grizzco', 'クマサン印のブキ', 'クマ武器']
     }),
-    weapons: withGameNames({
-      '.52加仑': ['52加仑', '52', '.52'], '.96加仑': ['96加仑', '96', '.96'],
-      '专业模型枪MG': ['银喷', '銀噴', '银模'], '喷射清洁枪': ['长枪', '长清洁', 'jet'],
-      'N-ZAP85': ['黑zap', '灰zap', 'zap', 'nzap'], '窄域标记枪': ['窄域', '针管', '針管'],
-      '斯普拉射击枪': ['小绿', '小綠', '小黄', '小黃', '小绿枪', '小綠槍', 'sshot'],
-      '新叶射击枪': ['新叶', '新葉', '若叶', '若葉'], '太空射击枪': ['太空枪', '太空槍', 'nova'],
-      '顶尖射击枪': ['顶尖', '頂尖', '精英枪', '精英槍'], '广域标记枪': ['广域', '廣域', '喇叭枪'],
-      'H3卷管枪': ['h3', '重管'], 'L3卷管枪': ['l3', '轻管'], '开瓶喷泉枪': ['开瓶', '開瓶', '香槟', '香檳'],
-      '宽滚筒': ['宽滚', '寬滾', '宽刷', '寬刷'], '碳纤维滚筒': ['碳滚', '碳滾', '碳刷', '轻刷', '輕刷'],
-      '电动马达滚筒': ['重滚', '重滾', '重刷', '大滚', '大滾', '马达', '馬達', '钢刷', '鋼刷', 'dynamo'],
-      '可变式滚筒': ['变滚', '變滾', '变刷', '變刷', '钢笔', '鋼筆'],
-      '斯普拉滚筒': ['中刷', '中滚', '中滾', '绿滚', '綠滾', '普通滚筒'],
-      '14式竹筒枪·甲': ['竹筒', '竹子', '竹狙'], '鱿快洁α': ['鱿快洁', '魷快潔', '洗洁精', '短狙'],
-      '公升4K': ['4k', '四开', '四開', '公升', '重狙'], '高压油管枪': ['水管', '油管', '水管狙'],
-      'R-PEN/5H': ['铅笔', '鉛筆', '铅笔狙', 'rpen', '5h'], '斯普拉蓄力狙击枪': ['绿狙', '綠狙', '中狙', '斯普拉狙击枪'],
-      '满溢泡澡泼桶': ['泡澡桶', '泡泡桶', '浴缸', '澡盆', '泡澡'], '墨瀑淋': ['双管桶', '雙管桶', '双桶'],
-      '爆炸泼桶': ['爆炸桶', '爆桶', '重桶', '火箭桶'], '飞溅泼桶': ['红桶', '紅桶', '普通桶'],
-      '回旋泼桶': ['洗衣机', '洗衣機', '洗衣桶'], '洗笔桶': ['绿桶', '綠桶', '三角桶'],
-      '圆珠笔': ['圆珠', '圓珠', '圆笔'], '审查者': ['审查', '審查', '铅笔加特林'],
-      '桶装旋转枪': ['中加', '中加特林', '桶装'], '消防栓旋转枪': ['消防栓', '重加', '重加特林'],
-      '斯普拉旋转枪': ['轻加', '輕加', '小加', '轻加特林'], '鹦鹉螺号47': ['鹦鹉螺', '鸚鵡螺', '螺号'],
-      '溅镀枪': ['牙刷', '牙刷双', '红双', '紅雙'], '四重弹跳手枪 黑': ['四滑', '黑四', '四滑双'],
-      '灭熄FF': ['灭熄', '滅熄', 'ff双'], '双重清洁枪': ['双清', '雙清', '红双枪'],
-      '开尔文525': ['开尔文', '開爾文', '525'], '斯普拉机动枪': ['绿双', '綠雙', '中双', '中雙'],
-      '24式可替换伞·甲': ['24伞', '24傘', '替换伞'], '遮阳防空伞': ['中伞', '中傘', '遮阳伞'],
-      '露营防空伞': ['重伞', '重傘', '露营伞', '露營傘', '大伞', '大傘'], '特工配件': ['特工伞', '特工傘', '间谍伞', '轻伞'],
-      '火热爆破枪': ['热泡', '熱泡', '热爆'], '冲涂爆破枪': ['蜡笔', '蠟筆', '蜡笔泡'],
-      '新星爆破枪': ['新星', '白泡', '月亮泡'], '远距爆破枪': ['长泡', '長泡', '远泡'],
-      '快速爆破枪': ['快泡', '速泡'], '快速爆破枪 精英': ['精英泡', '长快泡', '長快泡'],
-      'S-BLAST92': ['s爆', 's泡', 'sblast', 's-blast'],
-      '巴勃罗': ['小笔刷', '小筆刷', '毛笔', '毛筆'], '北斋': ['大笔刷', '大筆刷', '北斋刷'], '文森': ['文森刷', '重笔刷'],
-      'LACT-450': ['小弓', '轻弓', '輕弓', 'lact'], '三发猎鱼弓': ['三弓', '三发弓', '三發弓', '中弓'],
-      '邦普V': ['邦普', '重弓', '五弓', '五发弓'], '巨齿刮水刀 薄荷': ['薄荷', '薄荷刀', '牙膏', '巨齿刀'],
-      '工作刮水刀': ['电锯', '電鋸', '重刀', '工作刀'], '雨刷刮水刀': ['雨刷', '轻刀', '輕刀', '雨刷刀'],
-      '熊先生印章猎鱼弓': ['熊弓'], '熊先生印章防空伞': ['熊伞', '熊傘', '熊先生印章防爆伞'],
-      '熊先生印章爆破枪': ['熊炮', '熊爆', '熊泡'], '熊先生印章狙击枪': ['熊狙', '熊蓄'],
-      '熊先生印章泼桶': ['熊桶', '熊泼', '熊潑'], '熊先生印章刮水刀': ['熊刀', '熊刮'],
-      '熊先生印章机动枪': ['熊双', '熊雙', '熊机动', '熊機動'], '熊先生印章滚筒': ['熊滚', '熊滾', '熊刷']
-    }),
+    weapons: withGameNames(Object.assign({}, ...Object.values(weaponsByClass))),
     specials: withGameNames({
       '三重龙卷风': ['三重龙卷', '三重龍捲', '三重导弹'], '喇叭镭射5.1ch': ['喇叭', '小喇叭', '5.1ch'],
-      '喷射背包': ['背包', '喷背', '噴背'], '帝王鱿鱼': ['帝王', '大王乌贼', '大王烏賊'],
+      '喷射背包': ['飞机', '飛機', '背包', '喷背', '噴背'], '帝王鱿鱼': ['帝王', '大王乌贼', '大王烏賊'],
       '弹跳声呐': ['声呐', '声纳', '聲納', '音波'], '终极着陆': ['砸地', '落地', '超级跳砸'],
       '螃蟹坦克': ['螃蟹', '蟹坦'], '赞气弹': ['赞气', '讚氣', '元气弹', '元氣彈'],
       '鲨鱼坐骑': ['鲨鱼车', '鯊魚車', '鲨车', '鯊車', '鲨鱼滑板']
@@ -174,17 +250,17 @@ window.SalmonSearchEngine = (() => {
     stages: withGameNames({
       '漂浮落难船': ['破船', '落难船', '落難船', '难破船', '難破船', '沉船', '大船', "marooner's bay", 'marooners bay', '漂浮落難船', '難破船ドン・ブラコ'],
       '鲑坝': ['大坝', '大壩', '水坝', '水壩', '鲑鱼坝', '鮭魚壩', '鮭壩', 'spawning grounds', 'シェケナダム'],
-      '新卷堡': ['城堡', '卷堡', '新堡', '堡垒', '堡壘', 'sockeye station', 'アラマキ砦'],
-      '麦年海洋发电所': ['电厂', '電廠', '发电所', '發電所', '发电厂', '發電廠', '发电站', '發電站', '麦年', '麥年', '麥年海洋發電所', 'gone fission hydroplant', 'hydroplant', 'ムニ・エール海洋発電所'],
-      '生筋子系统交流道遗址': ['生筋子', '筋子', '交流道', '高架桥', '高架橋', '高架', '高速公路', '生筋子系統交流道遺址', "jammin' salmon junction", 'junction', 'すじこジャンクション跡'],
-      '时不知鲑烟熏工房': ['工房', '工坊', '烟熏工房', '煙燻工房', '烟熏', '煙燻', '时不知', '時不知', '時不知鮭煙燻工房', 'salmonid smokeyard', 'smokeyard', 'トキシラズいぶし工房'],
+      '新卷堡': ['卷堡', '城堡', '新堡', '堡垒', '堡壘', 'sockeye station', 'アラマキ砦'],
+      '麦年海洋发电所': ['发电所', '电厂', '電廠', '發電所', '发电厂', '發電廠', '发电站', '發電站', '麦年', '麥年', '麥年海洋發電所', 'gone fission hydroplant', 'hydroplant', 'ムニ・エール海洋発電所'],
+      '生筋子系统交流道遗址': ['大马路', '大馬路', '生筋子', '筋子', '交流道', '高架桥', '高架橋', '高架', '高速公路', '生筋子系統交流道遺址', 'jammin\' salmon junction', 'junction', 'すじこジャンクション跡'],
+      '时不知鲑烟熏工房': ['工坊', '工房', '烟熏工房', '煙燻工房', '烟熏', '煙燻', '时不知', '時不知', '時不知鮭煙燻工房', 'salmonid smokeyard', 'smokeyard', 'トキシラズいぶし工房'],
       '鲑鱼心脏斗技场': ['斗技场', '鬥技場', '竞技场', '競技場', '心脏', '心臟', '斗兽场', '鬥獸場', '鮭魚心臟鬥技場', 'bonerattle arena', 'bonerattle', 'どんぴこ闘技場'],
       '海女美术大学': ['海女', '海女大学', '海女大學', '美院', '美术大学', '美術大學', '海女美術大學', '海女美術大学', 'inkblot art academy', 'inkblot'],
       '醋饭海洋世界': ['醋饭', '醋飯', '游乐园', '遊樂園', '摩天轮', '摩天輪', '海洋世界', 'wahoo'],
       '鳗鲶区': ['鳗鲶', '鰻鯰', '鳗鱼区', '鰻魚區', 'eeltail'],
       '竹蛏疏洪道': ['竹蛏', '竹蟶', '疏洪道', '地下水道', 'undertow'],
       '鱼露遗迹': ['鱼露', '魚露', '遗迹', '遺跡', 'umami ruins'],
-      '蛮颓大巨蛋': ['大巨蛋', '巨蛋', '蠻頹巨蛋', '蛮颓巨蛋', 'splatlands bowl'],
+      '蛮颓大巨蛋': ['巨蛋', '大巨蛋', '蠻頹巨蛋', '蛮颓巨蛋', 'splatlands bowl'],
       '塔拉波特购物公园': ['塔拉波特', '购物公园', '購物公園', '商场', '商場', '购物中心', '購物中心', 'barnacle and dime']
     }),
     events: Object.freeze({
@@ -434,11 +510,20 @@ window.SalmonSearchEngine = (() => {
     return normalize(job.grade).replace(/\s+/g, '') === normalize(filterGrade).replace(/\s+/g, '');
   }
 
+  // Avoid broadening an unknown numbered nickname such as 三弓 to every bow.
+  // Known names (e.g. 五弓) have already matched before this check.
+  function numberedClass(word, before) {
+    return word.length === 1 && /[一二三四五六七八九十]$/.test(before);
+  }
+
   function matchesWeaponName(actual, expected) {
     if (!actual || !expected) return false;
-    const family = ALIASES.weaponFamilies[expected];
-    if (Array.isArray(family)) return family.some(alias => normalize(actual).includes(alias));
-    return matchesEntity(actual, expected, ALIASES.weapons);
+    const members = classMembers.get(expected);
+    if (!members) return matchesEntity(actual, expected, ALIASES.weapons);
+    const name = resolveCanonical(actual, ALIASES.weapons);
+    if (name) return members.has(name);
+    // Preserve older imported roller names even without the translation catalog.
+    return expected === '滚筒' && /滚筒|滾筒|\brollers?\b|ローラー/i.test(actual);
   }
 
   // Build alongside the existing vocabulary pass. Keys are the stable, hashed
@@ -599,8 +684,9 @@ window.SalmonSearchEngine = (() => {
     const words = {};
     for (const [type, aliases] of Object.entries(ENTITY_NAMES)) {
       words[type] = buildAliasEntries(aliases, dynamic[type]).map(entry => {
-        const nickname = (type === 'boss' || type === 'king') &&
-          nicknames.get(entry.canonical)?.includes(entry.alias);
+        const nickname = type === 'boss' || type === 'king'
+          ? nicknames.get(entry.canonical)?.includes(entry.alias)
+          : preferredAlias(type,entry.canonical) === entry.alias;
         return {...entry, type, nickname};
       });
     }
@@ -608,7 +694,7 @@ window.SalmonSearchEngine = (() => {
     return {
       words,
       tokens,
-      equipment: tokens.filter(t => ['weapon', 'special', 'family'].includes(t.type)),
+      equipment: tokens.filter(t => t.type === 'weapon' || t.type === 'special'),
       maxLength: tokens.reduce((n,t) => Math.max(n, t.norm.length), 0),
       people: indexPlayers(players),
       stageCounts, bossCounts, hasFlyfish
@@ -629,6 +715,14 @@ window.SalmonSearchEngine = (() => {
     return index;
   }
 
+  function preferredAlias(type, canonical) {
+    if (type === 'boss' || type === 'king') return nicknames.get(canonical)?.[0] ?? '';
+    const names = ENTITY_NAMES[type];
+    if (!Object.hasOwn(names, canonical)) return '';
+    const first = names[canonical][0];
+    return first && first !== canonical ? first : '';
+  }
+
   function suggestion({type, canonical, alias}, start, end) {
     const names = ENTITY_NAMES[type];
     const localized = window.SalmonI18n?.t(canonical) ?? canonical;
@@ -637,11 +731,7 @@ window.SalmonSearchEngine = (() => {
     const insertText = resolveCanonical(localized, names) === canonical ? localized : canonical;
     let hint = '';
     if (normalize(alias) !== normalize(insertText)) hint = alias;
-    else if (insertText === canonical && Object.hasOwn(names, canonical)) {
-      const official = window.SalmonLocaleCatalog?.terms?.[canonical] ?? [];
-      hint = type === 'boss' || type === 'king' ? nicknames.get(canonical)?.[0] ?? ''
-        : names[canonical].find(s => s !== canonical && !official.includes(s)) ?? '';
-    }
+    else if (insertText === canonical) hint = preferredAlias(type, canonical);
     return {type, canonical, insertText, alias: hint, start, end};
   }
 
@@ -659,11 +749,7 @@ window.SalmonSearchEngine = (() => {
         for (const word of vocabulary(data).words[type]) names.add(word.canonical);
         return [...names].map(canonical => {
           const {insertText} = suggestion({type, canonical, alias:canonical}, 0, 0);
-          const traditional = window.SalmonLocaleCatalog?.terms?.[canonical]?.[0] ?? '';
-          const shortNames = (Object.hasOwn(aliases, canonical) ? aliases[canonical] : [])
-            .filter(s => s !== canonical && s !== traditional && /[\u3400-\u9fff]/.test(s));
-          const nickname = type === 'boss' || type === 'king' ? nicknames.get(canonical)?.[0]
-            : shortNames.find(s => !canonical.includes(s) && !traditional.includes(s)) ?? shortNames[0];
+          const nickname = preferredAlias(type, canonical);
           return {type, canonical, insertText, nickname};
         });
       }
@@ -701,21 +787,37 @@ window.SalmonSearchEngine = (() => {
         }
         // Keep a single typed initial useful even for nicknames shared with
         // longer stage/weapon prefixes. Exact names still take precedence.
-        const score = norm === key ? 0 : pos === 0 && token.nickname ? 1
-          : (pos > 0 ? 4 : 2) + Number(alias !== canonical);
+        const score = norm === key ? (type === 'family' && key.length === 1 ? 2 : 0)
+          : pos === 0 && token.nickname ? 1
+          : (pos > 0 ? 6 : 4) + Number(alias !== canonical);
         const id = type + ':' + canonical;
         if (!found.has(id) || found.get(id).score > score) found.set(id, {...token, score});
       }
       if (!found.size) continue;
       const before = left.slice(0,start);
+      // Expanding a class should offer all its members, including ones whose
+      // names don't contain the keyword (e.g. 墨瀑淋 for 桶). Keep longer
+      // overlapping names such as 桶装旋转枪 available below the group.
+      const family = resolveCanonical(key, ALIASES.weaponFamilies);
+      if (family) {
+        if (numberedClass(key,before)) continue;
+        for (const canonical of classMembers.get(family)) {
+          found.set('weapon:'+canonical, {type:'weapon',canonical,alias:canonical,score:3});
+        }
+      }
       const stageContext = /(?:在|地图|地圖|场地|場地|\bon)\s*$/i.test(before);
       const weaponContext = /(?:用|拿到?|分到|武器|\busing)\s*$/i.test(before);
+      // When 伞 is also the first character of 伞鱼, keep both available.
+      // A weapon cue (用伞) or a kill cue (击杀伞) identifies the intended kind.
+      const enemyContext = /(?:击杀|击倒|打倒|杀|擊殺|擊倒|殺)\s*$/.test(before);
       const preferred = type => stageContext ? type === 'stage'
-        : weaponContext && ['weapon','family','special'].includes(type);
+        : weaponContext ? ['weapon','family','special'].includes(type)
+        : enemyContext && (type === 'boss' || type === 'king');
+      const limit = Math.max(12, 1 + (classMembers.get(family)?.size ?? 0));
       return [...found.values()].sort((a,b) =>
         Number(preferred(b.type)) - Number(preferred(a.type)) ||
         a.score - b.score || a.canonical.localeCompare(b.canonical,'zh-CN'))
-        .slice(0,12).map(token => suggestion(token, start, end));
+        .slice(0,limit).map(token => suggestion(token, start, end));
     }
     return [];
   }
@@ -738,7 +840,8 @@ window.SalmonSearchEngine = (() => {
     if (s.excludeInvalid !== false) tags.push('排除掉线与不完整局');
     if (f.rule && Object.hasOwn(ALIASES.rules, f.rule)) tags.push('模式：' + ALIASES.rules[f.rule][0]);
     if (f.stage) tags.push(`地图：${f.stage}`);
-    if (f.weapon) tags.push(`武器：${f.weapon}`);
+    if (f.weapon) tags.push(classMembers.has(f.weapon)
+      ? `武器类别：${f.weapon}` : `武器：${f.weapon}`);
     if (f.special) tags.push(`特殊武器：${f.special}`);
     if (f.boss) tags.push(`怪物：${f.boss}`);
     if (f.king) tags.push(f.king === '__ANY__' ? '头目：任意头目战' : `头目：${f.king}`);
@@ -1115,11 +1218,13 @@ window.SalmonSearchEngine = (() => {
 
     // Longest first across both slots: 喇叭枪 is a main, 喇叭 is a special.
     for (const entry of dyn.equipment) {
-      const filter = entry.type === 'family' ? 'weapon' : entry.type;
+      const filter = entry.type;
       if (spec.filters[filter]) continue;
       const hit = findToken(remaining, entry.norm);
       if (!hit) continue;
-      if (/^\.?\d+$/.test(entry.norm) && /^\s*(?:%|场|局|名|次|个|只|颗|分)/.test(remaining.slice(hit.end))) continue;
+      if (/^\.?\d+$/.test(entry.norm) &&
+          (/^\s*(?:%|场(?!次)|局|名|次|个|只|颗|分)/.test(remaining.slice(hit.end)) ||
+           /(?:前|倒数|第|top)\s*$/.test(remaining.slice(0,hit.start)))) continue;
       spec.filters[filter] = entry.canonical;
       mark(hit.start, hit.end, filter + ':' + entry.canonical);
       if (spec.filters.special && spec.filters.weapon) break;
@@ -1202,6 +1307,19 @@ window.SalmonSearchEngine = (() => {
         }
         spec.filters.kingClear = !m[1];
         mark(m.index, end, `kingClear:${spec.filters.kingClear}:${m[0]}`);
+        break;
+      }
+    }
+
+    // Let named equipment, maps and enemies consume their full names first.
+    // In particular, 垃圾桶 is a Flyfish and 桶装旋转枪 is a Splatling.
+    if (!spec.filters.weapon) {
+      for (const entry of dyn.words.family) {
+        const hit = findToken(remaining, entry.norm);
+        if (!hit) continue;
+        if (numberedClass(entry.norm,remaining.slice(0,hit.start))) continue;
+        spec.filters.weapon = entry.canonical;
+        mark(hit.start, hit.end, 'family:' + entry.canonical);
         break;
       }
     }
