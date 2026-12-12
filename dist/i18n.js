@@ -94,10 +94,10 @@ window.SalmonI18n=(()=>{
   // Keep per-node source text, allowing reversible switching without rebuilding
   // dialogs, losing selections, or interrupting an in-progress authentication form.
   const textState=new WeakMap(),attributeState=new WeakMap();
-  const excluded='script,style,code,pre,textarea,input,[translate="no"],.nameplate-copy,.player-card-trigger,.trend-line-label';
+  const excluded='script,style,code,pre,textarea,input,#search-input,[translate="no"],.nameplate-copy,.player-card-trigger,.trend-line-label';
   // Identity text stays verbatim, but its surrounding UI hints still translate.
   const attributeExcluded='script,style,code,pre,[translate="no"]';
-  const attrs=['title','aria-label','placeholder','alt'];
+  const attrs=['title','aria-label','placeholder','aria-placeholder','alt'];
   function original(state,current){return state&&current===state.output?state.source:current}
   function apply(root,locale=effective(),remember=true){
     if(!root?.querySelectorAll)return;
@@ -113,7 +113,7 @@ window.SalmonI18n=(()=>{
       const source=original(previous,node.data),output=titleNode?byname(source,locale):t(source,locale);
       if(node.data!==output)node.data=output;if(remember)textState.set(node,{source,output,locale});
     }
-    for(const element of [root,...root.querySelectorAll('[title],[aria-label],[placeholder],[alt]')]){
+    for(const element of [root,...root.querySelectorAll('[title],[aria-label],[placeholder],[aria-placeholder],[alt]')]){
       if(!element.getAttribute||element.closest?.(attributeExcluded))continue;
       let state=attributeState.get(element);if(!state)state={};
       for(const attr of attrs){if(!element.hasAttribute(attr))continue;

@@ -523,7 +523,7 @@ test('fallback handling: empty data, empty/unrecognized input, and zero-match fi
   assert.ok(noMatch.tags.some(t => t.includes('狂潮')));
 });
 
-test('equipment and Salmonid completions round-trip through the parser, including localized names', () => {
+test('equipment, Salmonid and stage completions round-trip through the parser, including localized names', () => {
   const ctx = vm.createContext({window:{}});
   for (const name of ['i18n-catalog','reference-i18n','i18n','reference-data','search-engine']) {
     vm.runInContext(distSource(name + '.js'), ctx);
@@ -538,14 +538,14 @@ test('equipment and Salmonid completions round-trip through the parser, includin
       assert.equal(i18n.t(item.canonical,'en'), name);
     }
   }
-  for (const [table,filter] of Object.entries({weapons:'weapon',specials:'special',bosses:'boss',kings:'king'})) {
+  for (const [table,filter] of Object.entries({weapons:'weapon',specials:'special',bosses:'boss',kings:'king',stages:'stage'})) {
     for (const [name,aliases] of Object.entries(engine.ALIASES[table])) {
       for (const word of new Set([name, ...aliases])) {
         const choices = engine.suggest(word,data);
         assert.equal(choices[0]?.canonical,name,word);
         assert.equal(choices[0].insertText,name,word);
         assert.equal(choices.filter(c=>c.canonical === name).length,1,word);
-        const query = filter === 'boss' ? '击倒'+word+'最多' : filter === 'king' ? word+'胜率' : '用'+word+'的场次';
+        const query = filter === 'boss' ? '击倒'+word+'最多' : filter === 'king' || filter === 'stage' ? word+'胜率' : '用'+word+'的场次';
         const spec = engine.parseQuery(query,data);
         assert.equal(spec.filters[filter],name,query);
         if (filter === 'weapon') assert.equal(spec.filters.special,null,query);
@@ -555,6 +555,41 @@ test('equipment and Salmonid completions round-trip through the parser, includin
   ctx.window.SalmonI18n = {t:text=>i18n.t(text,'en')};
   assert.equal(engine.suggest('打垃圾',data)[0].insertText,'Flyfish');
   assert.equal(engine.suggest('用熊滚',data)[0].insertText,'Grizzco Roller');
+  assert.equal(engine.suggest('我在破船',data)[0].insertText,"Marooner's Bay");
+  assert.equal(engine.suggest('在海女',data)[0].insertText,'Inkblot Art Academy');
+});
+
+test('stage nicknames work in combined searches and do not override monster or event names', () => {
+  const engine = createEngine();
+  const names = [
+    ['漂浮落难船','破船'], ['鲑坝','大坝'], ['新卷堡','城堡'], ['麦年海洋发电所','电厂'],
+    ['时不知鲑烟熏工房','工房'], ['生筋子系统交流道遗址','高架桥'], ['鲑鱼心脏斗技场','斗技场'],
+    ['海女美术大学','海女'], ['鳗鲶区','鳗鲶'], ['鱼露遗迹','遗迹'], ['蛮颓大巨蛋','巨蛋'],
+    ['醋饭海洋世界','游乐园'], ['塔拉波特购物公园','商场'], ['竹蛏疏洪道','竹蛏']
+  ];
+  const data={jobs:names.map(([name],i)=>makeJob({
+    id:name, stage:{name},rule:i<7?'REGULAR':'BIG_RUN',me:{weapons:[{name:'熊先生印章滚筒'}]},
+    bosses:[{name:'铁球鱼',me:2,appeared:2,team:2}]
+  }))};
+  for (const [stage,alias] of names) {
+    const option=engine.suggest('我在'+alias,data)[0];
+    assert.equal(option.type,'stage');
+    assert.equal(option.insertText,stage);
+    assert.equal(option.start,2);
+    for (const term of [stage,alias]) {
+      const r=engine.search('我在'+term+'用熊滚击杀铁球最多的场次是哪一场？',data);
+      assert.equal(r.spec.filters.stage,stage);
+      assert.equal(r.spec.filters.weapon,'熊先生印章滚筒');
+      assert.equal(r.spec.filters.boss,'铁球鱼');
+      assert.deepEqual(ids(r),[stage]);
+    }
+  }
+  assert.equal(engine.suggest('我在塔',data)[0].type,'stage');
+  assert.equal(engine.suggest('击杀塔',data)[0].type,'boss');
+  assert.equal(engine.parseQuery('飞船胜率',data).filters.event,'走私鱼来袭');
+  const imported = {jobs:[makeJob({stage:{name:'测试临时地图'}})]};
+  assert.equal(engine.suggest('我在测试临',imported)[0].insertText,'测试临时地图');
+  assert.equal(engine.search('测试临时地图胜率',imported).summary.sampleCount,1);
 });
 
 test('completion replaces only the term at the caret and uses the current archive', () => {
@@ -829,14 +864,22 @@ test('completion list owns keys only while active, respects IME and safely inser
       removeAttribute(key){delete this[key];}
     },props);
   }
-  const input = element({
-    value:'',focus(){},select(){},
-    setRangeText(text,start,end,mode){
-      assert.equal(mode,'end');
-      this.value=this.value.slice(0,start)+text+this.value.slice(end);
-      this.selectionStart=this.selectionEnd=start+text.length;
-    }
-  });
+  const input = element({textContent:'',focus(){},normalize(){}});
+  const selection = {isCollapsed:true,removeAllRanges(){},addRange(range){this.after=range.token;}};
+  const form = {id:'search-form', requestSubmit(){dialog.emit('submit',{target:form});}};
+  function createRange(){
+    return {
+      setStart(node,start){this.node=node;this.start=start;},
+      setEnd(node,end){assert.equal(node,this.node);this.end=end;},
+      deleteContents(){input.textContent=this.node.data.slice(0,this.start)+this.node.data.slice(this.end);},
+      insertNode(token){
+        this.token=token;
+        input.textContent=input.textContent.slice(0,this.start)+token.textContent+input.textContent.slice(this.start);
+      },
+      setStartAfter(token){assert.equal(token,this.token);},
+      collapse(start){assert.ok(start);}
+    };
+  }
   const menu = {hidden:true}, results={};
   const list = element({children:[],replaceChildren(){this.children=[];}});
   Object.defineProperty(list,'innerHTML',{set(html){
@@ -845,13 +888,17 @@ test('completion list owns keys only while active, respects IME and safely inser
   }});
   const nodes={'#search-input':input,'#search-options':list,'.search-completion':menu,'#search-results':results};
   const dialog=element({open:false,showModal(){this.open=true;},close(){this.open=false;},querySelector:s=>nodes[s]});
-  const document=element({activeElement:input,querySelector:s=>s==='#search-dialog'?dialog:null});
+  const document=element({activeElement:input,querySelector:s=>s==='#search-dialog'?dialog:null,
+    getSelection:()=>selection,createRange,createElement:tag=>({tag,dataset:{}})});
   const window=element({SALMON_DATA:sampleData(),SalmonSearchEngine:createEngine()});
   vm.runInNewContext(distSource('search.js'),{window,document});
   window.SalmonSearch.open();
+  nodes['#search-form']=form;
+  assert.match(dialog.innerHTML,/contenteditable="plaintext-only"/);
   function type(text,pos=text.length) {
-    input.value=text;
-    input.selectionStart=input.selectionEnd=pos;
+    input.textContent=text;
+    selection.anchorNode={nodeType:3,parentNode:input,data:text};
+    selection.anchorOffset=pos;
     input.emit('input');
   }
   const key=(key,extra)=>input.emit('keydown',{key,...extra});
@@ -865,15 +912,24 @@ test('completion list owns keys only while active, respects IME and safely inser
   assert.equal(list.children[1]['aria-selected'],'true');
   const choice=window.SalmonSearchEngine.suggest('本期用熊',window.SALMON_DATA)[1];
   assert.equal(key('Tab'),true);
-  assert.equal(input.value,'本期用'+choice.insertText);
+  assert.equal(input.textContent,'本期用'+choice.insertText);
+  assert.equal(selection.after.contentEditable,'false');
+  assert.equal(selection.after.dataset.type,'weapon');
   assert.equal(input['aria-expanded'],'false');
   assert.equal(key('Tab'),false);
-  assert.equal(key('Enter'),false);
   type('击倒垃圾最多',4);
   assert.equal(key('Enter'),true);
-  assert.equal(input.value,'击倒垫肩飞鱼最多');
-  assert.equal(input.selectionStart,6);
+  assert.equal(input.textContent,'击倒垫肩飞鱼最多');
+  assert.equal(selection.after.dataset.type,'boss');
   assert.match(results.innerHTML,/search-guide/);
+  assert.equal(key('Enter'),true);
+  assert.match(results.innerHTML,/data-search-job=/);
+  for(const [word,kind] of [['用滚筒','family'],['用螃蟹','special'],['打胖子','king'],['在破船','stage']]){
+    type(word);
+    key('Tab');
+    assert.equal(selection.after.dataset.type,kind);
+    assert.equal(selection.after.contentEditable,'false');
+  }
   type('用熊');
   assert.equal(key('Escape'),true);
   assert.equal(menu.hidden,true);
@@ -887,15 +943,19 @@ test('completion list owns keys only while active, respects IME and safely inser
   input.emit('compositionend');
   assert.equal(menu.hidden,false);
   assert.equal(key('Enter',{keyCode:229}),false);
-  assert.equal(input.value,'用熊滚');
+  assert.equal(input.textContent,'用熊滚');
   list.emit('click',{target:{closest:()=>({dataset:{index:'0'}})}});
-  assert.equal(input.value,'用熊先生印章滚筒');
+  assert.equal(input.textContent,'用熊先生印章滚筒');
   assert.equal(menu.hidden,true);
   const unsafe='特殊测试<img src=x onerror=alert(1)>';
   window.SALMON_DATA={jobs:[makeJob({me:{weapons:[{name:unsafe}]}})]};
   type('用特殊测试');
   assert.match(list.html,/&lt;img/);
   assert.doesNotMatch(list.html,/<img/);
+  key('Tab');
+  assert.equal(selection.after.textContent,unsafe);
+  assert.equal(selection.after.innerHTML,undefined);
+  type('用特殊测试');
   window.SalmonSearch.refresh();
   assert.equal(menu.hidden,true);
   type('用熊');
@@ -908,7 +968,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   const add = (map, type, fn) => { if (!map.has(type)) map.set(type, []); map.get(type).push(fn); };
   const emit = (map, type, event) => { for (const fn of map.get(type) ?? []) fn(event); };
 
-  const inputEl = { id: 'search-input', value: '', focused: false, focus() { this.focused = true; }, select() {} };
+  const inputEl = { id: 'search-input', textContent: '', focused: false, focus() { this.focused = true; } };
   const resultsEl = { id: 'search-results', innerHTML: '' };
   const chipsEl = { className: 'search-chips', innerHTML: '' };
   const formEl = { id: 'search-form' };
@@ -961,6 +1021,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   };
   const documentObj = {
     readyState: 'complete',
+    getSelection:()=>({selectAllChildren(){}}),
     querySelector(sel) {
       if (sel === '#search-dialog') return dialogEl;
       if (sel === 'dialog[open]:not(#search-dialog)') return otherDialog;
@@ -1059,7 +1120,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
 });
 
 test('translated guidance, quick queries, filters and statistics use complete phrases and preserve the actual query', () => {
-  const input = {value:''}, results = {}, clicks = {}, events = {};
+  const input = {textContent:'',focus(){}}, results = {}, clicks = {}, events = {};
   const dialog = {
     open:false,
     querySelector(sel) { return sel === '#search-input' ? input : sel === '#search-results' ? results : null; },
@@ -1112,11 +1173,11 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   }
   const query = queries[4];
   clicks.click({target:{dataset:{searchChip:query}}});
-  assert.equal(input.value, 'Current shift top 3 by Golden Eggs');
+  assert.equal(input.textContent, 'Current shift top 3 by Golden Eggs');
   assert.match(results.innerHTML, /data-search-job=/);
   i18n.set('ja');
-  assert.equal(input.value, '今シフトの金イクラ上位3回');
-  assert.equal(ui.run(input.value).spec.raw, query);
+  assert.equal(input.textContent, '今シフトの金イクラ上位3回');
+  assert.equal(ui.run(input.textContent).spec.raw, query);
   assert.equal(ui.run('本期记录').spec.raw,'本期记录');
   assert.equal(i18n.t('已解析查询条件','zh-TW'),'已辨識的搜尋條件');
   assert.equal(i18n.t('3 场通过 / 2 场失败','ja'),'クリア3回 / 失敗2回');

@@ -141,15 +141,21 @@ window.SalmonSearchEngine = (() => {
       '巨颚': ['巨颚', '巨顎', '大颚', '大顎', '巨鳄', '巨鱷', '大白鲨', '大白鯊', 'megalodontia', 'ジョー'],
       '头目联合': ['头目联合', '頭目聯合', '三头目', '三頭目', '三王', 'triumvirate', 'オカシラ連合']
     }),
-    stages: Object.freeze({
-      '海女美术大学': ['海女美术大学', '海女美術大學', '海女美術大学', 'inkblot art academy'],
-      '漂浮落难船': ['漂浮落难船', '漂浮落難船', '落难船', '落難船', '破船', '难破船', '難破船', '沉船', "marooner's bay", 'marooners bay', '難破船ドン・ブラコ'],
-      '鲑坝': ['鲑坝', '鮭壩', '水坝', '水壩', '大坝', '大壩', 'spawning grounds', 'シェケナダム'],
-      '新卷堡': ['新卷堡', '卷堡', '城堡', 'sockeye station', 'アラマキ砦'],
-      '麦年海洋发电所': ['麦年海洋发电所', '麥年海洋發電所', '发电所', '發電所', '发电厂', '發電廠', '麦年', '麥年', '电厂', '電廠', 'gone fission hydroplant', 'hydroplant', 'ムニ・エール海洋発電所'],
-      '生筋子系统交流道遗址': ['生筋子系统交流道遗址', '生筋子系統交流道遺址', '生筋子', '交流道', '高架桥', '高架橋', "jammin' salmon junction", 'junction', 'すじこジャンクション跡'],
-      '时不知鲑烟熏工房': ['时不知鲑烟熏工房', '時不知鮭煙燻工房', '烟熏工房', '煙燻工房', '工房', '时不知', '時不知', 'salmonid smokeyard', 'smokeyard', 'トキシラズいぶし工房'],
-      '鲑鱼心脏斗技场': ['鲑鱼心脏斗技场', '鮭魚心臟鬥技場', '斗技场', '鬥技場', '竞技场', '競技場', 'bonerattle arena', 'bonerattle', 'どんぴこ闘技場']
+    stages: withGameNames({
+      '漂浮落难船': ['破船', '落难船', '落難船', '难破船', '難破船', '沉船', '大船', "marooner's bay", 'marooners bay', '漂浮落難船', '難破船ドン・ブラコ'],
+      '鲑坝': ['大坝', '大壩', '水坝', '水壩', '鲑鱼坝', '鮭魚壩', '鮭壩', 'spawning grounds', 'シェケナダム'],
+      '新卷堡': ['城堡', '卷堡', '新堡', '堡垒', '堡壘', 'sockeye station', 'アラマキ砦'],
+      '麦年海洋发电所': ['电厂', '電廠', '发电所', '發電所', '发电厂', '發電廠', '发电站', '發電站', '麦年', '麥年', '麥年海洋發電所', 'gone fission hydroplant', 'hydroplant', 'ムニ・エール海洋発電所'],
+      '生筋子系统交流道遗址': ['生筋子', '筋子', '交流道', '高架桥', '高架橋', '高架', '高速公路', '生筋子系統交流道遺址', "jammin' salmon junction", 'junction', 'すじこジャンクション跡'],
+      '时不知鲑烟熏工房': ['工房', '工坊', '烟熏工房', '煙燻工房', '烟熏', '煙燻', '时不知', '時不知', '時不知鮭煙燻工房', 'salmonid smokeyard', 'smokeyard', 'トキシラズいぶし工房'],
+      '鲑鱼心脏斗技场': ['斗技场', '鬥技場', '竞技场', '競技場', '心脏', '心臟', '斗兽场', '鬥獸場', '鮭魚心臟鬥技場', 'bonerattle arena', 'bonerattle', 'どんぴこ闘技場'],
+      '海女美术大学': ['海女', '海女大学', '海女大學', '美院', '美术大学', '美術大學', '海女美術大學', '海女美術大学', 'inkblot art academy', 'inkblot'],
+      '醋饭海洋世界': ['醋饭', '醋飯', '游乐园', '遊樂園', '摩天轮', '摩天輪', '海洋世界', 'wahoo'],
+      '鳗鲶区': ['鳗鲶', '鰻鯰', '鳗鱼区', '鰻魚區', 'eeltail'],
+      '竹蛏疏洪道': ['竹蛏', '竹蟶', '疏洪道', '地下水道', 'undertow'],
+      '鱼露遗迹': ['鱼露', '魚露', '遗迹', '遺跡', 'umami ruins'],
+      '蛮颓大巨蛋': ['大巨蛋', '巨蛋', '蠻頹巨蛋', '蛮颓巨蛋', 'splatlands bowl'],
+      '塔拉波特购物公园': ['塔拉波特', '购物公园', '購物公園', '商场', '商場', '购物中心', '購物中心', 'barnacle and dime']
     }),
     events: Object.freeze({
       '狂潮': ['狂潮', '光蝇', '光蠅', '光萤', '光螢', '暴走', 'rush', 'glowflies', 'ラッシュ'],
@@ -170,7 +176,7 @@ window.SalmonSearchEngine = (() => {
 
   const ENTITY_NAMES = {
     weapon: ALIASES.weapons, special: ALIASES.specials, family: ALIASES.weaponFamilies,
-    boss: ALIASES.bosses, king: ALIASES.kings
+    boss: ALIASES.bosses, king: ALIASES.kings, stage: ALIASES.stages
   };
 
   const QUICK_QUERIES = Object.freeze([
@@ -426,14 +432,13 @@ window.SalmonSearchEngine = (() => {
       }
     }
     const sortDesc = set => [...set].sort((a, b) => normalize(b).length - normalize(a).length || a.localeCompare(b));
-    const dynamic = {weapon: weapons, special: specials, boss: bosses, king: kings};
+    const dynamic = {weapon: weapons, special: specials, boss: bosses, king: kings, stage: stages};
     const words = {};
     for (const [type, aliases] of Object.entries(ENTITY_NAMES)) {
       words[type] = buildAliasEntries(aliases, dynamic[type]).map(entry => ({...entry, type}));
     }
     const tokens = Object.values(words).flat().sort((a,b) => b.norm.length - a.norm.length);
     return {
-      stages: sortDesc(stages),
       words,
       tokens,
       equipment: tokens.filter(t => ['weapon', 'special', 'family'].includes(t.type)),
@@ -475,7 +480,7 @@ window.SalmonSearchEngine = (() => {
     if (!caret || !text) return [];
     const {tokens, maxLength} = vocabulary(data);
     const left = text.slice(0, caret);
-    if (/(?:最高|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
+    if (/(?:最高|最多|高于|前|倒数|危险度|大于|小于|低于|超过|以上|以下|[<>≥≤=])\s*[\d.]*$/.test(left)) return [];
     // Match the longest suffix up to the caret. Indices refer to the original
     // input, even when the lookup key is normalized (e.g. full-width ４Ｋ).
     for (let start = Math.max(0, caret - maxLength); start < caret; start++) {
@@ -486,16 +491,19 @@ window.SalmonSearchEngine = (() => {
       for (const token of tokens) {
         const {type, canonical, norm, alias} = token;
         const pos = norm.indexOf(key);
-        if (pos < 0 || (pos > 0 && key.length === 1 && !/[枪刷滚桶弓伞刀狙鱼]/.test(key))) continue;
+        if (pos < 0 || (pos > 0 && key.length === 1 && !/[枪刷滚桶弓伞刀狙鱼坝壩堡]/.test(key))) continue;
         if (pos === 0 && norm.length > key.length && normalize(text.slice(start,start+norm.length)) === norm) {
           end = Math.max(end, start + norm.length);
         }
-        const score = norm === key ? 0 : pos > 0 ? 3 : alias === canonical ? 1 : 2;
+        const score = norm === key ? 0 : (pos > 0 ? 3 : 1) + Number(alias !== canonical);
         const id = type + ':' + canonical;
         if (!found.has(id) || found.get(id).score > score) found.set(id, {...token, score});
       }
       if (!found.size) continue;
-      return [...found.values()].sort((a,b) => a.score - b.score || a.canonical.localeCompare(b.canonical,'zh-CN'))
+      const stageContext = /(?:在|地图|地圖|场地|場地|\bon)\s*$/i.test(left.slice(0,start));
+      return [...found.values()].sort((a,b) =>
+        (stageContext && (Number(b.type === 'stage') - Number(a.type === 'stage'))) ||
+        a.score - b.score || a.canonical.localeCompare(b.canonical,'zh-CN'))
         .slice(0,12).map(token => suggestion(token, start, end));
     }
     return [];
@@ -697,8 +705,7 @@ window.SalmonSearchEngine = (() => {
     }
 
     // 6. Stages (alias + dynamic, longest first)
-    const stageEntries = buildAliasEntries(ALIASES.stages, dyn.stages);
-    for (const entry of stageEntries) {
+    for (const entry of dyn.words.stage) {
       const hit = findToken(remaining, entry.norm);
       if (hit) {
         spec.filters.stage = entry.canonical;

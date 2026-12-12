@@ -291,18 +291,59 @@ window.SalmonSearch = (() => {
   let chipSelection = null;
   let completion = null;
 
+  function focusQuery(input) {
+    if (!input) return;
+    input.focus();
+    if (input.textContent) document.getSelection()?.selectAllChildren(input);
+  }
+
+  // A completed name is a non-editable inline element. Only offer replacements
+  // in the plain text at the caret, never across an existing name.
+  function editableText(input) {
+    const selection = document.getSelection();
+    if (!selection?.isCollapsed || document.activeElement !== input) return null;
+    input.normalize();
+    let {anchorNode: node, anchorOffset: offset} = selection;
+    if (node === input) {
+      node = input.childNodes[offset - 1];
+      offset = node?.length;
+    }
+    if (node?.nodeType !== 3 || node.parentNode !== input || !offset) return null;
+    return {node, offset};
+  }
+
+  function insertName(input, node, item) {
+    const token = document.createElement('span');
+    token.contentEditable = 'false';
+    token.className = 'search-token';
+    token.dataset.type = item.type;
+    token.textContent = item.insertText;
+    const range = document.createRange();
+    range.setStart(node, item.start);
+    range.setEnd(node, item.end);
+    range.deleteContents();
+    range.insertNode(token);
+    range.setStartAfter(token);
+    range.collapse(true);
+    input.focus({preventScroll:true});
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
   function bindCompletion(dialog) {
     const input = dialog.querySelector('#search-input');
     const menu = dialog.querySelector('.search-completion');
     const list = dialog.querySelector('#search-options');
     if (!input || !menu || !list) return null;
-    const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼'};
-    let items = [], active = 0, composing = false;
+    const labels = {weapon:'武器', special:'特殊武器', family:'武器类别', boss:'巨大鲑鱼', king:'头目鲑鱼', stage:'地图'};
+    let items = [], active = 0, composing = false, source = null;
 
     function dismiss() {
       if (menu.hidden) return false;
       menu.hidden = true;
       items = [];
+      source = null;
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
       list.replaceChildren();
@@ -324,9 +365,12 @@ window.SalmonSearch = (() => {
 
     function update() {
       dismiss();
-      if (composing || input.selectionStart !== input.selectionEnd || document.activeElement !== input) return;
-      items = window.SalmonSearchEngine?.suggest(input.value, window.SALMON_DATA, input.selectionStart) ?? [];
+      if (composing) return;
+      const run = editableText(input);
+      if (!run) return;
+      items = window.SalmonSearchEngine?.suggest(run.node.data, window.SALMON_DATA, run.offset) ?? [];
       if (!items.length) return;
+      source = run.node;
       list.innerHTML = items.map((item, index) =>
         `<div class="search-option" id="search-option-${index}" role="option" data-index="${index}" aria-selected="false">`
         + `<span class="search-option-name" translate="no">${esc(item.insertText)}</span>`
@@ -340,15 +384,27 @@ window.SalmonSearch = (() => {
 
     function accept(index) {
       const item = items[index];
-      if (!item) return;
+      if (!item || source?.parentNode !== input) return dismiss();
       chipSelection = null;
-      input.setRangeText(item.insertText, item.start, item.end, 'end');
+      insertName(input, source, item);
       dismiss();
-      input.focus({preventScroll:true});
+    }
+
+    function enter() {
+      const item = items[active];
+      const submit = !item || source.data.slice(item.start, item.end) === item.insertText;
+      if (item) accept(active);
+      if (submit) dialog.querySelector('#search-form').requestSubmit();
     }
 
     input.addEventListener('compositionstart', () => { composing = true; dismiss(); });
     input.addEventListener('compositionend', () => { composing = false; update(); });
+    input.addEventListener('beforeinput', e => {
+      if (!composing && !e.isComposing && ['insertParagraph','insertLineBreak'].includes(e.inputType)) {
+        e.preventDefault();
+        enter();
+      }
+    });
     input.addEventListener('input', e => { if (!e.isComposing) update(); });
     input.addEventListener('click', update);
     input.addEventListener('blur', dismiss);
@@ -356,8 +412,13 @@ window.SalmonSearch = (() => {
       if (!e.isComposing && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) update();
     });
     input.addEventListener('keydown', e => {
-      if (!items.length || composing || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-      if (e.key === 'Escape') {
+      if (composing || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        enter();
+      } else if (!items.length) {
+        return;
+      } else if (e.key === 'Escape') {
         e.preventDefault();
         dismiss();
       } else if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
@@ -365,12 +426,7 @@ window.SalmonSearch = (() => {
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         select(active + (e.key === 'ArrowDown' ? 1 : -1));
-      } else if (e.key === 'Tab' || e.key === 'Enter') {
-        const item = items[active];
-        if (e.key === 'Enter' && input.value.slice(item.start, item.end) === item.insertText) {
-          dismiss(); // An already complete name should submit normally.
-          return;
-        }
+      } else if (e.key === 'Tab') {
         e.preventDefault();
         accept(active);
       }
@@ -394,7 +450,7 @@ window.SalmonSearch = (() => {
         + `</header>`
         + `<div class="search-body">`
         + `<form id="search-form" class="search-form" role="search">`
-        + `<input id="search-input" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-options" placeholder="输入武器或怪物名称、俗称，例如「用熊滚杀垃圾桶最多」" autocomplete="off" aria-label="输入搜索问题">`
+        + `<div id="search-input" contenteditable="plaintext-only" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-options" aria-placeholder="输入地图、武器或怪物的名称或俗称，例如「在斗技场用熊滚杀铁球最多」" spellcheck="false" enterkeyhint="search" aria-label="输入搜索问题"></div>`
         + `<button type="submit" class="button primary">搜索</button>`
         + `<div class="search-completion" hidden>`
         + `<div id="search-options" role="listbox" aria-label="名称补全"></div>`
@@ -418,7 +474,7 @@ window.SalmonSearch = (() => {
         e.preventDefault();
         if (completion?.isComposing()) return;
         const input = dialog.querySelector('#search-input');
-        run(input ? input.value : '');
+        run(input.textContent);
       });
 
       dialog.addEventListener('click', e => {
@@ -461,8 +517,9 @@ window.SalmonSearch = (() => {
     const input = dialog?.querySelector('#search-input');
     const resultsEl = dialog?.querySelector('#search-results');
 
-    if (input && input.value !== String(rawText ?? '')) {
-      input.value = String(rawText ?? '');
+    // Keep accepted names intact when submitting, reopening or refreshing.
+    if (input && input.textContent !== String(rawText ?? '')) {
+      input.textContent = String(rawText ?? '');
     }
 
     if (!text) {
@@ -501,7 +558,7 @@ window.SalmonSearch = (() => {
     const dialog = getDialog();
     if (!isDialogOpen(dialog)) return;
     ensureDialogContent(dialog);
-    run(dialog.querySelector('#search-input')?.value);
+    run(dialog.querySelector('#search-input')?.textContent);
   }
 
   function anotherDialogOpen() {
@@ -524,11 +581,8 @@ window.SalmonSearch = (() => {
 
     const input = dialog.querySelector('#search-input');
     // Imports, sync and shift changes may have happened while closed.
-    run(typeof initialQuery === 'string' ? initialQuery : input?.value);
-    if (input && typeof input.focus === 'function') {
-      input.focus();
-      if (input.value && typeof input.select === 'function') input.select();
-    }
+    run(typeof initialQuery === 'string' ? initialQuery : input?.textContent);
+    focusQuery(input);
     return true;
   }
 
@@ -551,9 +605,7 @@ window.SalmonSearch = (() => {
       e.preventDefault();
       const dialog = getDialog();
       if (isDialogOpen(dialog)) {
-        const input = dialog.querySelector('#search-input');
-        input?.focus?.();
-        input?.select?.();
+        focusQuery(dialog.querySelector('#search-input'));
       } else {
         open();
       }
@@ -571,9 +623,9 @@ window.SalmonSearch = (() => {
   window.addEventListener('salmon-language-change', () => {
     completion?.dismiss();
     const input = getDialog()?.querySelector('#search-input');
-    if (!chipSelection || !input || input.value !== chipSelection.label) return;
+    if (!chipSelection || !input || input.textContent !== chipSelection.label) return;
     chipSelection.label = window.SalmonI18n.t(chipSelection.query);
-    input.value = chipSelection.label;
+    input.textContent = chipSelection.label;
   });
 
   window.addEventListener('hashchange', () => {
