@@ -1,6 +1,11 @@
 import {readFile} from 'node:fs/promises';
 import {timingSafeEqual} from 'node:crypto';
 export const updateDirectory=process.env.UPDATE_DIR;
+// Older updaters compare "jobs" for exact equality across an upgrade. Keep that
+// field on its original REGULAR scope and validate Big Run separately.
+export function updateJobCounts(jobs){
+  return {jobs:jobs.filter(j=>j.rule==='REGULAR').length,bigRunJobs:jobs.filter(j=>j.rule==='BIG_RUN').length};
+}
 export async function updateToken(){return updateDirectory?(await readFile(updateDirectory+'/channel.token','utf8')).trim():''}
 export async function internalUpdater(req){
   if(!updateDirectory)return false;

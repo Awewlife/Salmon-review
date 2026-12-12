@@ -15,6 +15,10 @@ html:not([lang='zh-CN']) .overview-chart-head{flex-wrap:wrap;gap:14px}
 html[lang='en'] .radar-label{font-size:12px}
 html[lang='en'] .radar-percent{font-size:12px}
 html[lang='en'] .score-chart-ranked .chart-text{font-size:10px}
+/* Keep the mode and stage visible together in the shift picker. */
+@media(min-width:721px){html[lang='en'] .shift-select{max-width:420px}html[lang='en'] .page-heading{flex-wrap:wrap}}
+@media(max-width:720px){html[lang='en'] .shift-select{padding-right:14px;font-size:clamp(12px,3.6vw,14px)}}
+@media(max-width:440px){html[lang='en'] .sidebar .nav-item{white-space:normal;line-height:1.2;padding-inline:6px;gap:4px}}
 @font-face{font-family:'Salmon Inkling';src:url('https://cdn.jsdelivr.net/gh/frozenpandaman/frozenpandaman.github.io@70f9b936a841672da15d1342ad99db63d3c50229/Inkling_v2.otf') format('opentype');font-style:normal;font-weight:400 900;font-display:swap}
 /* Full-interface display mode. Only other language choices retain their font.
    Characters absent from Inkling use the fallback without altering saved text. */

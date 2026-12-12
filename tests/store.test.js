@@ -19,6 +19,45 @@ test('old shifts persist when a new summary arrives; same day rules have separat
   const {store}=setup(t),a=fixture(),b=fixture({id:'match-2',start:'2026-09-21T00:00:00Z'});store.import([a.record,a.summary]);store.import([b.record,b.summary]);assert.equal(store.snapshot().shifts.length,2);
   const unsupported=fixture({id:'contest',rule:'TEAM_CONTEST'});store.import([unsupported.record,unsupported.summary]);assert.equal(store.snapshot().jobs.length,2);assert.equal(store.snapshot().excluded.length,1);
 });
+test('archived Big Run jobs appear in their own shift, with EX-WAVE separate from the three main waves',t=>{
+  const {store,dir}=setup(t),regular=fixture(),big=fixture({id:'big',rule:'BIG_RUN'});
+  const raw=big.record.result;
+  raw.rule='BIG_RUN';raw.coopStage.name='海女美术大学';
+  raw.waveResults.push({waveNumber:4,waterLevel:0,deliverNorm:null,teamDeliverCount:null,specialWeapons:[]});
+  raw.bossResult={boss:{name:'头目联合'},hasDefeatBoss:false};
+  store.import([regular.record,regular.summary,big.record]);
+  assert.equal(store.snapshot().jobs.length,1);
+  store.import([big.summary]);
+  const backup=store.backup();store.close();
+  const reopened=new Store(dir);
+  try{
+    const {shifts,jobs,chartJobs,excluded}=reopened.snapshot();
+    assert.equal(shifts.length,2);assert.equal(jobs.length,2);assert.equal(excluded.length,0);
+    const s=shifts.find(s=>s.rule==='BIG_RUN'),job=jobs.find(j=>j.shift===s.id);
+    assert.equal(s.stage.name,'海女美术大学');assert.equal(s.loaded,1);assert.equal(s.complete,true);
+    assert.equal(job.rule,'BIG_RUN');assert.equal(job.clear,true);assert.equal(job.king.clear,false);
+    assert.equal(job.waves.length,4);assert.equal(job.eggs,90);assert.equal(metrics.passedWaves(job),3);
+    assert.equal(chartJobs.filter(j=>j.shift===s.id).length,1);
+    assert.deepEqual(reopened.backup().documents,backup.documents);
+  }finally{reopened.close()}
+});
+test('Big Run keeps interruptions on the timeline and rejects incomplete results and unknown modes',t=>{
+  const {store}=setup(t);
+  const big=fixture({id:'big-1',rule:'BIG_RUN',failedWave:2}),stop=fixture({id:'big-2'}),bad=fixture({id:'big-3'});
+  stop.record.result.resultWave=-1;stop.record.result.waveResults=[];
+  delete bad.record.result.dangerRate;
+  const group=big.summary.result.historyGroups.nodes[0];
+  group.historyDetails.nodes=[bad,stop,big].map(f=>({id:f.record.result.id}));group.playCount=2;
+  const other=fixture({id:'other',rule:'UNKNOWN'});
+  store.import([big.summary,big.record,stop.record,bad.record,other.summary,other.record]);
+  const {jobs,chartJobs,shifts,excluded}=store.snapshot(),s=shifts[0];
+  assert.equal(shifts.length,1);assert.equal(jobs.length,1);assert.equal(excluded.length,3);
+  assert.deepEqual([s.saved,s.loaded,s.interrupted,s.excluded,s.complete],[2,1,1,1,true]);
+  assert.equal(metrics.passedWaves(jobs[0]),1);
+  assert.equal(metrics.unusedSpecials(jobs[0],jobs[0].players[0]).remaining,1);
+  assert.equal(chartJobs.length,2);assert.equal(chartJobs[1].interrupted,true);
+  assert.equal(chartJobs[1].eggs,null);assert.equal(chartJobs[1].continuousWithPrevious,true);
+});
 test('atomic import rejects mixed accounts, invalid player IDs and credential files',t=>{
   const {store}=setup(t),a=fixture(),b=fixture({id:'another',owner:'other'});assert.throws(()=>store.import([a.record,b.record]),/account_mismatch/);assert.equal(store.snapshot().archived,0);
   store.import([a.record]);assert.throws(()=>store.import([b.record]),/account_mismatch/);

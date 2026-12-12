@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {normalize} from '../server/normalize.js';
+import {fixture} from './fixtures.js';
 
 const source=name=>readFileSync(new URL('../dist/'+name,import.meta.url),'utf8');
 const snapshot={jobs:[],shifts:[],player:'测试玩家',generated:'2026-09-30T00:00:00Z',excluded:[]};
@@ -44,6 +46,29 @@ test('startup without a cached snapshot distinguishes loading from an empty arch
   c.window.replaceData(snapshot);assert.match(elements.get('#app').innerHTML,/开始你的打工复盘/);
 });
 
+
+test('Big Run is identified in the shift picker, overview and detail even without EX-WAVE special data',()=>{
+  const c=cache({getItem:()=>null,setItem(){}}),elements=new Map();
+  c.document={querySelector(selector){
+    if(!elements.has(selector))elements.set(selector,{innerHTML:'',classList:{toggle(){}},querySelectorAll:()=>[]});
+    return elements.get(selector);
+  },querySelectorAll:()=>[]};
+  Object.assign(c.window,{addEventListener(){},scrollTo(){},SalmonRecords:{render:()=>''}});
+  c.location={hash:''};c.SalmonRadarView={mount(){}};
+  vm.runInContext(source('metrics.js'),c);c.SalmonStats=c.window.SalmonStats;
+  vm.runInContext(source('app.js'),c);vm.runInContext("overviewMode='radar'",c);
+  const {record:{result:raw}}=fixture({rule:'BIG_RUN'});
+  raw.waveResults.push({waveNumber:4,waterLevel:1,goldenPopCount:12});
+  raw.bossResult={boss:{name:'头目联合'},hasDefeatBoss:true};
+  const shift={id:'big',rule:'BIG_RUN',stage:raw.coopStage,weapons:[],start:raw.playedTime,end:'2026-09-21T00:00:00Z',loaded:1,total:1,complete:true};
+  const job={...normalize(raw,shift,()=>''),index:1};
+  c.window.replaceData({...snapshot,jobs:[job],shifts:[shift]});
+  const app=elements.get('#app');
+  assert.match(app.innerHTML,/大型跑 · 示例场地/);assert.match(app.innerHTML,/最新排班 \/ 大型跑/);
+  c.location.hash='#'+job.id;vm.runInContext('route()',c);
+  assert.match(app.innerHTML,/JOB REPORT \/ #01 · 大型跑/);
+  assert.match(app.innerHTML,/EX-WAVE.*头目联合.*未知/);
+});
 
 test('overview performance chart opens the selected match for pointer and keyboard activation',()=>{
   const c=cache({getItem:()=>null,setItem(){}}),elements=new Map();

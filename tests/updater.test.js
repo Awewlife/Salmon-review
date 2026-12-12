@@ -7,6 +7,7 @@ import path from 'node:path';
 import {validateManifest,compareVersions,repository,downloadImage,githubFetch,verifyAccess,releaseClient,manifestFor,latestRelease} from '../server/updater/release.js';
 import {candidateConfig,sameProjectApp} from '../server/updater/docker.js';
 import {Updater} from '../server/updater/service.js';
+import {updateJobCounts} from '../server/update-client.js';
 import {backupData,treeHash,inspectTree} from '../server/updater/files.js';
 import {runtimePlatform,manifestAsset} from '../server/updater/platform.js';
 const platform=runtimePlatform(),arch=platform.split('/')[1];
@@ -77,6 +78,17 @@ async function fixture(t,{corrupt=false,failCreate=false,imageArch=arch}={}){
   u.info={phase:'available',available:true,latest:'0.3.6'};
   return {u,trace,directory};
 }
+test('Big Run preserves legacy updater counts and subsequent updates must retain its jobs',async t=>{
+  const counts=updateJobCounts([{rule:'REGULAR'},{rule:'BIG_RUN'},{rule:'BIG_RUN'}]);
+  assert.deepEqual(counts,{jobs:1,bigRunJobs:2});
+  for(const [before,after,expected] of [[{jobs:1},counts,'success'],[counts,counts,'success'],[counts,{jobs:1,bigRunJobs:1},'failed']]){
+    const {u,trace}=await fixture(t),call=u.appCall;
+    u.attempts=1;
+    u.appCall=async(target,endpoint)=>({...await call(target,endpoint),...(target.Id==='old'?before:after)});
+    await u.install(manifest.version);await u.completion;
+    assert.equal(u.info.phase,expected);assert.equal(trace.includes('restore'),expected==='failed');
+  }
+});
 test('download/image validation failure never stops old app or writes its data',async t=>{
   const {u,trace}=await fixture(t,{corrupt:true});await u.install('0.3.6');await u.completion;
   assert.deepEqual(trace,['download','load']);assert.equal(u.info.phase,'failed');

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readDiagnostics} from './diagnostics.js';
-import {internalUpdater,updaterRequest,updateDirectory} from './update-client.js';
+import {internalUpdater,updaterRequest,updateDirectory,updateJobCounts} from './update-client.js';
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {Store} from './store.js';
 import {CliAccount} from './account.js';
@@ -36,7 +36,7 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
   let displayCache;
   const displayJson=()=>{const version=displayVersion();if(displayCache?.version===version)return displayCache.json;const json=JSON.stringify(store.snapshot()),after=displayVersion();displayCache=version.split(':')[0]===after.split(':')[0]?{version:after,json}:null;return json};
   const state=()=>({version,csrf,connected:!!account.read(),authBackend:'nxapi-cli',records:store.db.prepare('SELECT count(*) AS n FROM records').get().n,owner:!!store.get('owner'),lastImport:store.get('lastImport'),sync:tasks.status()});
-  const validation=()=>({version:state().version,records:state().records,jobs:store.snapshot().jobs.length,connected:state().connected,fingerprint:createHash('sha256').update(JSON.stringify(store.backup().documents)).digest('hex')});
+  const validation=()=>({version:state().version,records:state().records,...updateJobCounts(store.snapshot().jobs),connected:state().connected,fingerprint:createHash('sha256').update(JSON.stringify(store.backup().documents)).digest('hex')});
   async function readBody(req){
     if(!String(req.headers['content-type']??'').startsWith('application/json'))throw new Error('bad_json');
     let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>64*1024*1024)throw new Error('too_large');chunks.push(chunk)}

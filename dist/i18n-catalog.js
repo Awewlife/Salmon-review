@@ -3982,6 +3982,16 @@ window.SalmonLocaleCatalog={
     "鱿鱼语仅支持 PNG 导出。": ["魷魚語僅支援 PNG 匯出。", "Inkling supports PNG export only.", "イカ語の書き出しはPNGのみです。"]
   },
   "terms": {
+    "大型跑": [
+      "大型跑",
+      "Big Run",
+      "ビッグラン"
+    ],
+    "随机": [
+      "隨機",
+      "Random",
+      "ランダム"
+    ],
     "铁球鱼": [
       "鐵球魚",
       "Big Shot",

@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 
 export const hash=value=>createHash('sha256').update(String(value)).digest('hex');
 export const number=value=>Number.isFinite(value)&&value>=0?value:null;
+export const isThreeWaveRule=rule=>rule==='REGULAR'||rule==='BIG_RUN';
 export function playerKey(id){
   if(typeof id!=='string'||!id.length)throw new Error('invalid_record');
   const decoded=Buffer.from(id,'base64').toString('utf8');
@@ -54,7 +55,7 @@ export function normalize(raw,group,asset){
   const reasons=[];
   const interrupted=raw.resultWave===-1&&waves.length===0;
   if(!group)reasons.push('缺少排班汇总，等待归类');
-  if(rule!=='REGULAR')reasons.push('此模式暂未支持统计');
+  if(!isThreeWaveRule(rule))reasons.push('此模式暂未支持统计');
   if(![0,1,2,3].includes(raw.resultWave)||number(raw.dangerRate)===null||players.length!==4||new Set(players.map(p=>p.key)).size!==4||players.some(p=>['eggs','kills','power','rescues','deaths'].some(k=>!Number.isInteger(p[k])))||!bosses.every(b=>Number.isInteger(b.team)))reasons.push('结算字段不完整');
   const expected=raw.resultWave===0?3:raw.resultWave;
   const normalWaves=waves.filter(w=>w.number>=1&&w.number<=3);

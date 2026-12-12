@@ -18,6 +18,14 @@ test('language preference defaults safely, persists and keeps Inkling separate f
   assert.equal(api.set('__proto__'),false);assert.equal(api.get(),'inkling');
 });
 
+test('Big Run shift labels and random weapon names follow the selected language',()=>{
+  const {api}=setup();
+  assert.equal(api.t('最新排班 / 大型跑','en'),'Latest shift / Big Run');
+  assert.equal(api.t('大型跑 · 海女美术大学','ja'),'ビッグラン · 海女美術大学');
+  assert.equal(api.t('大型跑 · 海女美术大学','zh-TW'),'大型跑 · 海女美術大學');
+  assert.equal(api.t('随机','en'),'Random');
+});
+
 test('Splashtag titles use official fragments in either source direction, including variants',()=>{
   const {api}=setup();
   const forms={'zh-CN':'最喜欢的星星','zh-TW':'最喜歡的星星',en:'Treasured Star',ja:'大好きなスター',inkling:'Treasured Star'};

@@ -154,7 +154,8 @@ export class Updater{
         try{
           const app=await this.docker.inspect(candidate.Id);if(['dead','exited'].includes(app.State.Status))break;
           const validation=await this.appCall(app,'validate');
-          if(validation.version===m.version&&validation.fingerprint===before.fingerprint&&validation.records===before.records&&validation.jobs===before.jobs&&validation.connected===before.connected){ready=true;break}
+          const bigRunPreserved=before.bigRunJobs===undefined||validation.bigRunJobs===before.bigRunJobs;
+          if(validation.version===m.version&&validation.fingerprint===before.fingerprint&&validation.records===before.records&&validation.jobs===before.jobs&&bigRunPreserved&&validation.connected===before.connected){ready=true;break}
           throw new Error('unhealthy');
         }catch{}await sleep(2000);
       }

@@ -5,7 +5,7 @@ window.SalmonStats={
   },
   unusedSpecials(job,player){
     // Attribute uses by stable special ID only when all four assignments are unique.
-    if(job.rule!=='REGULAR'||job.clear||![1,2,3].includes(job.failedWave))return null;
+    if(!['REGULAR','BIG_RUN'].includes(job.rule)||job.clear||![1,2,3].includes(job.failedWave))return null;
     const ids=job.players.map(p=>p.special?.weaponId),id=player.special?.weaponId;
     if(ids.length!==4||ids.some(n=>!Number.isInteger(n))||new Set(ids).size!==4||!ids.includes(id))return null;
     const waves=job.waves.filter(w=>w.number>=1&&w.number<=3);
