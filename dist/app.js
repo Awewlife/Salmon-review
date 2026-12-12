@@ -124,6 +124,7 @@ window.replaceData=data=>{
     document.querySelector('.sidebar-bottom>p').innerHTML=`${DATA.archived??DATA.jobs.length} 场已保存 · ${DATA.shifts.length} 期可查看`;
     document.querySelector('.profile>div:last-child').innerHTML=`${esc(DATA.player)}<small>我的打工记录</small>`;
     route({preserveScroll:true});window.scrollTo(x,y);
+    window.SalmonSearch?.refresh();
   }
   window.SalmonViewData.save(data);
   window.SalmonCareer?.reload({historyChanged:changed});

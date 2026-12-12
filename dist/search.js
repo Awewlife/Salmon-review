@@ -1,13 +1,5 @@
 'use strict';
 window.SalmonSearch = (() => {
-  const DEFAULT_QUICK_QUERIES = [
-    '我杀怪最多的是哪一场',
-    '搬蛋最多的是哪一场',
-    '杀垫肩飞鱼最多',
-    '当前排班胜率',
-    '头目战记录'
-  ];
-
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -64,7 +56,7 @@ window.SalmonSearch = (() => {
     if (Array.isArray(engine?.QUICK_QUERIES) && engine.QUICK_QUERIES.length) {
       return engine.QUICK_QUERIES;
     }
-    return DEFAULT_QUICK_QUERIES;
+    return [];
   }
 
   function renderResultPill(job) {
@@ -88,7 +80,7 @@ window.SalmonSearch = (() => {
     if (job.grade) {
       parts.push(Number.isFinite(job.gradePoint) ? `${job.grade} ${fmtNum(job.gradePoint)}` : String(job.grade));
     }
-    return parts.join(' · ');
+    return parts;
   }
 
   function renderJobCard(job, options = {}) {
@@ -96,7 +88,7 @@ window.SalmonSearch = (() => {
     const rankLabel = options.rankLabel ?? '';
     const tied = Boolean(options.tied);
     const displayValue = options.displayValue ?? '';
-    const secondary = options.secondary || defaultSecondary(job);
+    const secondary = options.secondary ? [options.secondary] : defaultSecondary(job);
     const compact = Boolean(options.compact);
     return `<a class="search-result-card${compact ? ' is-compact' : ''}" href="#${esc(job.id)}" data-search-job="${esc(job.id)}">`
       + (rankLabel
@@ -104,7 +96,7 @@ window.SalmonSearch = (() => {
         : '')
       + `<div class="search-card-main">`
       + `<div class="search-card-top"><span class="search-stage-name">${esc(job.stage?.name || '未知场地')}</span><span class="search-card-time">${esc(formatTime(job.time))}</span>${renderResultPill(job)}</div>`
-      + (secondary ? `<div class="search-card-secondary">${esc(secondary)}</div>` : '')
+      + (secondary.length ? `<div class="search-card-secondary">${secondary.map(s => `<span>${esc(s)}</span>`).join(' · ')}</div>` : '')
       + `</div>`
       + `<div class="search-card-metric">${displayValue ? `<span class="search-metric-value">${esc(displayValue)}</span>` : ''}<span class="search-card-arrow" aria-hidden="true">→</span></div>`
       + `</a>`;
@@ -114,12 +106,12 @@ window.SalmonSearch = (() => {
     return `<div class="search-guide">`
       + `<p class="search-guide-lead">支持直接用自然语言查询本地已保存的打工战绩，点击任意结果即可跳转至该场详情。</p>`
       + `<ul class="search-guide-list">`
-      + `<li><strong>极值纪录</strong>：我杀怪最多的是哪一场、个人搬蛋最多、团队红蛋最高</li>`
-      + `<li><strong>特定怪物</strong>：杀垫肩飞鱼最多、杀蛇鱼最多、击倒铁球鱼前 5</li>`
-      + `<li><strong>地图胜率</strong>：漂浮落难船胜率、卷堡通过率、新卷堡失败场次</li>`
-      + `<li><strong>武器 / 队友</strong>：用滚筒的场次、和指定队友一起打的胜率</li>`
-      + `<li><strong>特殊波次</strong>：烤架鱼、狂潮、雾、头目战记录</li>`
-      + `<li><strong>当前排班</strong>：本期搬蛋最多、当前排班胜率、这一期击杀排名</li>`
+      + `<li><strong>极值纪录</strong> <span>个人搬蛋最多、团队红蛋最高</span></li>`
+      + `<li><strong>特定怪物</strong> <span>杀垫肩飞鱼最多、击倒铁球鱼前 5</span></li>`
+      + `<li><strong>地图胜率</strong> <span>漂浮落难船胜率、新卷堡失败场次</span></li>`
+      + `<li><strong>武器 / 队友</strong> <span>用滚筒的场次、和指定队友一起打的胜率</span></li>`
+      + `<li><strong>特殊波次</strong> <span>烤架鱼、满潮狂潮、头目战记录</span></li>`
+      + `<li><strong>当前排班</strong> <span>本期搬蛋最多、当前排班胜率</span></li>`
       + `</ul>`
       + `</div>`;
   }
@@ -135,7 +127,7 @@ window.SalmonSearch = (() => {
       badges.push(`<span class="search-tie-badge">共 ${esc(result.tieCount)} 场并列</span>`);
     }
     if (Number(result.excludedCount) > 0) {
-      badges.push(`<span class="search-excluded-note">已排除 ${esc(result.excludedCount)} 场掉线或结算不完整记录</span>`);
+      badges.push(`<span class="search-excluded-note">搜索范围内有 ${esc(result.excludedCount)} 场未纳入统计</span>`);
     }
     const text = result.message ? `<span class="search-headline-text">${esc(result.message)}</span>` : '';
     if (!text && !badges.length) return '';
@@ -150,14 +142,21 @@ window.SalmonSearch = (() => {
       metaPills.push(`<span>统计 ${esc(summary.sampleCount)} 场</span>`);
     }
     if (Number.isFinite(summary.clears) || Number.isFinite(summary.fails)) {
-      metaPills.push(`<span>${esc(summary.clears ?? 0)} 场通过 / ${esc(summary.fails ?? 0)} 场失败</span>`);
+      metaPills.push(summary.kingBattle
+        ? `<span>${esc(summary.clears)} 场击倒 / ${esc(summary.fails)} 场未击倒</span>`
+        : `<span>${esc(summary.clears)} 场通过 / ${esc(summary.fails)} 场失败</span>`);
     }
     if (Number.isFinite(summary.avgWaves)) {
       metaPills.push(`<span>平均通过 ${esc(fmtNum(summary.avgWaves))} / 3 波</span>`);
     }
-    if (Number.isFinite(summary.min) && Number.isFinite(summary.max)) {
-      const unit = summary.unit ? ` ${esc(summary.unit)}` : '';
-      metaPills.push(`<span>单场范围 ${esc(fmtNum(summary.min))}–${esc(fmtNum(summary.max))}${unit}</span>`);
+    if (summary.gradeGroups?.length > 1) {
+      for (const group of summary.gradeGroups) {
+        const points = summary.operation === 'sum' ? group.sum : group.avg;
+        metaPills.push(`<span>${esc(group.grade)} · ${esc(fmtNum(points))} 分（${esc(group.count)} 场）</span>`);
+      }
+    }
+    if (summary.minDisplay && summary.maxDisplay) {
+      metaPills.push(`<span>单场范围 ${esc(summary.minDisplay)}–${esc(summary.maxDisplay)}</span>`);
     }
 
     let html = `<section class="search-summary-card">`
@@ -222,7 +221,7 @@ window.SalmonSearch = (() => {
     const message = result.message || fallbackMessages[status] || fallbackMessages.no_matches;
     const hint = hints[status] || hints.no_matches;
     const excludedNote = Number(result.excludedCount) > 0
-      ? `<p class="search-empty-note">已排除 ${esc(result.excludedCount)} 场掉线或结算不完整记录。</p>`
+      ? `<p class="search-empty-note">搜索范围内有 ${esc(result.excludedCount)} 场未纳入统计</p>`
       : '';
     return `<div class="search-empty" role="status">`
       + `<p class="search-empty-title">${esc(message)}</p>`
@@ -289,6 +288,7 @@ window.SalmonSearch = (() => {
   }
 
   let wiredDialog = null;
+  let chipSelection = null;
 
   function ensureDialogContent(dialog) {
     const chipsHtml = renderChipsMarkup(getQuickQueries());
@@ -334,9 +334,8 @@ window.SalmonSearch = (() => {
         const chip = findClosest(e.target, '[data-search-chip]', 'data-search-chip');
         if (chip) {
           const query = chip.dataset?.searchChip ?? chip.getAttribute?.('data-search-chip') ?? chip.textContent ?? '';
-          const input = dialog.querySelector('#search-input');
-          if (input) input.value = query;
-          run(query);
+          chipSelection = { query, label: window.SalmonI18n?.t(query) ?? query };
+          run(chipSelection.label);
           return;
         }
         const card = findClosest(e.target, '[data-search-job]', 'data-search-job');
@@ -356,6 +355,7 @@ window.SalmonSearch = (() => {
 
   function run(rawText) {
     const text = String(rawText ?? '').trim();
+    if (text !== chipSelection?.label) chipSelection = null;
     const dialog = getDialog();
     const input = dialog?.querySelector('#search-input');
     const resultsEl = dialog?.querySelector('#search-results');
@@ -372,7 +372,7 @@ window.SalmonSearch = (() => {
     const engine = window.SalmonSearchEngine;
     let result;
     if (engine && typeof engine.search === 'function') {
-      result = engine.search(text, window.SALMON_DATA, getCurrentShiftId());
+      result = engine.search(chipSelection?.query ?? text, window.SALMON_DATA, getCurrentShiftId());
     } else {
       result = {
         ok: false,
@@ -396,9 +396,20 @@ window.SalmonSearch = (() => {
     return result;
   }
 
+  function refresh() {
+    const dialog = getDialog();
+    if (!isDialogOpen(dialog)) return;
+    ensureDialogContent(dialog);
+    run(dialog.querySelector('#search-input')?.value);
+  }
+
+  function anotherDialogOpen() {
+    return Boolean(document.querySelector('dialog[open]:not(#search-dialog)'));
+  }
+
   function open(initialQuery) {
     const dialog = getDialog();
-    if (!dialog) return false;
+    if (!dialog || anotherDialogOpen()) return false;
     ensureDialogContent(dialog);
 
     if (!isDialogOpen(dialog)) {
@@ -411,10 +422,8 @@ window.SalmonSearch = (() => {
     }
 
     const input = dialog.querySelector('#search-input');
-    if (typeof initialQuery === 'string') {
-      if (input) input.value = initialQuery;
-      if (initialQuery.trim()) run(initialQuery);
-    }
+    // Imports, sync and shift changes may have happened while closed.
+    run(typeof initialQuery === 'string' ? initialQuery : input?.value);
     if (input && typeof input.focus === 'function') {
       input.focus();
       if (input.value && typeof input.select === 'function') input.select();
@@ -437,13 +446,19 @@ window.SalmonSearch = (() => {
     const navBtn = document.querySelector('#nav-search');
     if (navBtn && !navBtn.__salmonSearchBound) {
       navBtn.__salmonSearchBound = true;
+      const platform = window.navigator?.userAgentData?.platform || window.navigator?.platform || '';
+      const apple = /Mac|iPhone|iPad|iPod/i.test(platform);
+      const badge = navBtn.querySelector?.('.nav-tag');
+      if (badge) badge.textContent = apple ? '⌘K' : 'Ctrl+K';
+      navBtn.setAttribute?.('aria-keyshortcuts', apple ? 'Meta+k' : 'Control+k');
       navBtn.addEventListener('click', () => open());
     }
   }
 
   document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || anotherDialogOpen()) return;
     const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'k') {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'k') {
       e.preventDefault();
       const dialog = getDialog();
       if (isDialogOpen(dialog)) {
@@ -464,6 +479,13 @@ window.SalmonSearch = (() => {
     }
   });
 
+  window.addEventListener('salmon-language-change', () => {
+    const input = getDialog()?.querySelector('#search-input');
+    if (!chipSelection || !input || input.value !== chipSelection.label) return;
+    chipSelection.label = window.SalmonI18n.t(chipSelection.query);
+    input.value = chipSelection.label;
+  });
+
   window.addEventListener('hashchange', () => {
     const dialog = getDialog();
     if (isDialogOpen(dialog)) close();
@@ -475,5 +497,5 @@ window.SalmonSearch = (() => {
     bindGlobalTriggers();
   }
 
-  return { open, close, run, renderResult };
+  return { open, close, run, refresh, renderResult };
 })();

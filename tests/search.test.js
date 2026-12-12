@@ -28,7 +28,7 @@ function makeJob(overrides = {}) {
     kills: 12,
     rescues: 2,
     deaths: 1,
-    weapons: [{ name: '斯普拉射击枪', image: '' }, { name: '滚筒', image: '' }, { name: '斯普拉狙击枪', image: '' }],
+    weapons: [{ name: '斯普拉射击枪', image: '' }, { name: '斯普拉滚筒', image: '' }, { name: '斯普拉狙击枪', image: '' }],
     special: { name: '赞气弹', image: '', weaponId: 20001 }
   };
   const me = { ...baseMe, ...(overrides.me || {}) };
@@ -523,6 +523,164 @@ test('fallback handling: empty data, empty/unrecognized input, and zero-match fi
   assert.ok(noMatch.tags.some(t => t.includes('狂潮')));
 });
 
+test('weapon families match full NSO names, but a full name or Grizzco shorthand stays specific', () => {
+  const engine = createEngine();
+  const jobs = ['斯普拉滚筒', '碳纤维滚筒', '熊先生印章滚筒', 'Carbon Roller', 'ダイナモローラー', '斯普拉射击枪']
+    .map(name => makeJob({id: name, me: { weapons: [{name}] }}));
+  const find = text => ids(engine.search(text, { jobs })).sort();
+  assert.deepEqual(find('用滚筒的场次'), jobs.slice(0, 5).map(j => j.id).sort());
+  assert.deepEqual(find('用斯普拉滚筒的场次'), ['斯普拉滚筒']);
+  assert.deepEqual(find('用熊滚的场次'), ['熊先生印章滚筒']);
+});
+
+test('record lists, personal bests and current shift do not override one another', () => {
+  const engine = createEngine(), data = sampleData();
+  const list = engine.search('本期记录', data, 'shift-1');
+  assert.equal(list.kind, 'list');
+  assert.ok(list.items.every(item => item.job.shift === 'shift-1'));
+  for (const text of ['搬蛋记录', '全部历史记录', '本期搬蛋列表', '头目战记录']) {
+    assert.equal(engine.search(text, data, 'shift-1').kind, 'list', text);
+  }
+  const [first] = engine.search('搬蛋记录', data).items;
+  assert.equal(first.value, first.job.players[0].eggs);
+  for (const text of ['个人单场搬蛋纪录', '搬蛋最高记录']) {
+    assert.equal(engine.search(text, data).spec.operation, 'max');
+  }
+});
+
+test('king battle rates use the EX result and distinguish the target of a defeat verb', () => {
+  const engine = createEngine();
+  const jobs = [false, false, true].map((clear, i) => makeJob({
+    id: 'king-' + i, king: {name: i === 2 ? '辰龙' : '横纲', clear},
+    bosses: [{name: '高塔鱼', appeared: 9, me: i + 2, team: 6}]
+  }));
+  const data = {jobs: [...jobs, makeJob()]};
+  for (const text of ['横纲胜率', '横纲讨伐率', '横纲击倒率']) {
+    const r = engine.search(text, data);
+    assert.equal(r.summary.rate, 0, text);
+    assert.equal(r.summary.fails, 2);
+    assert.equal(r.summary.label, '头目击倒率');
+    assert.equal(r.summary.avgWaves, null);
+  }
+  const kings = engine.search('头目战胜率', data);
+  assert.equal(kings.summary.clears, 1);
+  assert.equal(kings.summary.total, 3);
+  assert.equal(engine.search('胜率', data).summary.rate, 100);
+  const most = engine.search('打横纲时击倒高塔鱼最多', data);
+  assert.equal(most.spec.filters.kingClear, null);
+  assert.deepEqual(ids(most), ['king-1']);
+  assert.deepEqual(ids(engine.search('击倒辰龙时击倒高塔鱼最多', data)), ['king-2']);
+  assert.equal(engine.parseQuery('未击倒横纲的场次', data).filters.kingClear, false);
+});
+
+test('only scores from a single grade are combined, and grade ranges include rank names', () => {
+  const engine = createEngine();
+  const data = {jobs: [
+    makeJob({id:'low', gradeId:7, grade:'达人+3', gradePoint:99}),
+    makeJob({id:'high', gradeId:8, grade:'传说', gradePoint:40}),
+    makeJob({id:'high2', gradeId:8, grade:'传说', gradePoint:60})
+  ]};
+  for (const text of ['平均段位分数','段位分数合计']) {
+    const {summary} = engine.search(text, data);
+    assert.equal(summary.value, null);
+    assert.equal(summary.avg, null);
+    assert.equal(summary.sum, null);
+    assert.equal(summary.minDisplay, '达人+3 99');
+    assert.equal(summary.maxDisplay, '传说 60');
+    assert.deepEqual(Array.from(summary.gradeGroups, g => [g.grade, g.count, g.avg, g.sum]),
+      [['达人+3',1,99,99], ['传说',2,50,100]]);
+  }
+  const same = engine.search('传说平均段位分数', data).summary;
+  assert.equal(same.avg, 50);
+  assert.equal(same.minDisplay, '传说 40');
+  assert.equal(same.maxDisplay, '传说 60');
+});
+
+test('hazard comparisons preserve strictness, decimal endpoints and both sides of a range', () => {
+  const engine = createEngine();
+  const data = { jobs: [199.9,200,200.1,225,250,null].map((hazard,i) => makeJob({id:String(i),hazard})) };
+  for (const [tokens, expected] of [
+    [['大于','超过','高于','>'],3], [['小于','低于','<'],1],
+    [['大于等于','不少于','不低于','>=','≥'],4], [['小于等于','不超过','不高于','<=','≤'],2],
+    [['等于','='],1]
+  ]) {
+    for (const op of tokens) {
+      const r = engine.search('危险度' + op + '200%胜率', data);
+      assert.equal(r.summary.sampleCount, expected, op);
+    }
+  }
+  assert.deepEqual(ids(engine.search('危险度大于200.1且小于250的场次', data)), ['3']);
+  assert.deepEqual(ids(engine.search('危险度200%以上且低于200.1%的场次', data)), ['1']);
+  assert.ok(engine.search('危险度大于200胜率', data).tags.includes('危险度 > 200%'));
+  assert.equal(engine.search('危险度低于0胜率', data).status, 'no_matches');
+});
+
+test('Big Run is a mode, and event and tide filters must match the same wave', () => {
+  const engine = createEngine();
+  const jobs = [
+    makeJob({id:'a', rule:'BIG_RUN', waves:[{tide:'满潮',event:'普通'},{tide:'普通',event:'狂潮'}]}),
+    makeJob({id:'b', clear:false, failedWave:1, waves:[{tide:'满潮',event:'狂潮'}]})
+  ];
+  for (const q of ['大型跑通过率', 'Big Run 胜率', 'ビッグラン胜率']) {
+    const r = engine.search(q, {jobs});
+    assert.equal(r.summary.rate, 100, q);
+    assert.equal(r.matchedCount, 1);
+    assert.equal(r.spec.filters.rule, 'BIG_RUN');
+  }
+  assert.equal(engine.search('常规打工通过率', {jobs}).summary.rate, 0);
+  assert.equal(engine.search('大型跑通过率', {jobs:jobs.slice(1)}).status, 'no_matches');
+  assert.deepEqual(ids(engine.search('满潮狂潮', {jobs})), ['b']);
+  assert.equal(engine.search('大型跑满潮狂潮通过率', {jobs}).status, 'no_matches');
+  const grill = engine.search('烤架鱼', sampleData());
+  assert.equal(grill.kind, 'list');
+  assert.equal(grill.spec.filters.event, '烤架鱼进发');
+  assert.equal(grill.spec.filters.boss, null);
+});
+
+
+test('real snapshot counts each exclusion once and uses the detail timeline for every search card', async t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'salmon-search-scope-'));
+  const app = await createApp({directory});
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await app.close(); rmSync(directory, {recursive:true, force:true}); });
+  const first = fixture({id:'stop',rule:'BIG_RUN'}), good = fixture({id:'good'}), bad = fixture({id:'bad'});
+  first.record.result.resultWave = -1;
+  first.record.result.waveResults = [];
+  good.record.result.playedTime = '2026-09-19T02:00:00Z';
+  good.record.result.myResult.weapons = [{name:'碳纤维滚筒'}];
+  bad.record.result.playedTime = '2026-09-19T03:00:00Z';
+  delete bad.record.result.dangerRate;
+  const g = first.summary.result.historyGroups.nodes[0];
+  g.historyDetails.nodes = [bad,good,first].map(f => ({id:f.record.result.id}));
+  g.playCount = 2;
+  const other = fixture({id:'other',start:'2026-09-23T00:00:00Z'});
+  const unsupported = fixture({id:'contest',rule:'TEAM_CONTEST'});
+  app.store.import([first.summary,first.record,good.record,bad.record,other.summary,other.record,unsupported.summary,unsupported.record]);
+  const data = await (await fetch('http://127.0.0.1:' + app.server.address().port + '/api/data')).json();
+  const engine = createEngine(), shift = data.shifts.find(s => s.rule === 'BIG_RUN');
+  const job = data.jobs.find(j => j.shift === shift.id);
+  assert.equal(job.index, 1);
+  const detail = data.chartJobs.find(j => j.id === job.id);
+  assert.equal(detail.index, 2);
+  for (const query of ['本期记录','本期搬蛋最多','本期用滚筒的场次','本期胜率','本期平均击杀']) {
+    const r = engine.search(query, data, shift.id);
+    assert.equal(r.matchedCount, 1, query);
+    assert.equal(r.totalCandidateJobs, 3);
+    assert.equal(r.excludedCount, 2);
+    const card = r.items[0]?.job ?? r.summary.recentJobs[0];
+    assert.equal(card.id, detail.id);
+    assert.equal(card.index, detail.index);
+    if (r.summary.bestJob) assert.equal(r.summary.bestJob.index, detail.index);
+  }
+  const all = engine.search('搬蛋记录', data);
+  assert.equal(all.excludedCount, 3);
+  assert.equal(all.totalCandidateJobs, data.archived);
+  assert.equal(engine.search('本期记录', data, data.shifts[0].id).excludedCount, 0);
+  assert.equal(engine.search('大型跑通过率', data).summary.sampleCount, 1);
+  assert.equal(job.index, 1, 'do not change the statistical job index');
+});
+
+
 test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps across shifts via location.hash', () => {
   const listeners = { doc: new Map(), win: new Map(), dialog: new Map(), nav: new Map() };
   const add = (map, type, fn) => { if (!map.has(type)) map.set(type, []); map.get(type).push(fn); };
@@ -553,8 +711,11 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
       return null;
     }
   };
+  let otherDialog = null;
+  const badge = {};
   const navBtn = {
     id: 'nav-search',
+    querySelector: selector => selector === '.nav-tag' ? badge : null,
     addEventListener(type, fn) { add(listeners.nav, type, fn); }
   };
 
@@ -576,6 +737,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   let activeShift = 'shift-1';
 
   const windowObj = {
+    navigator: {platform: 'Win32'},
     SALMON_DATA: data,
     currentShiftId: () => activeShift,
     addEventListener(type, fn) { add(listeners.win, type, fn); },
@@ -586,6 +748,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
     querySelector(sel) {
       if (sel === '#search-dialog') return dialogEl;
       if (sel === '#nav-search') return navBtn;
+      if (sel === 'dialog[open]:not(#search-dialog)') return otherDialog;
       return null;
     },
     addEventListener(type, fn) { add(listeners.doc, type, fn); }
@@ -602,6 +765,12 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   vm.runInContext(distSource('search.js'), ctx);
 
   // Open via Ctrl+K
+  assert.equal(badge.textContent, 'Ctrl+K');
+  otherDialog = {open:true};
+  emit(listeners.doc, 'keydown', { metaKey:true, key:'k', preventDefault() { assert.fail('do not steal the shortcut'); } });
+  assert.equal(dialogEl.open, false);
+  assert.equal(windowObj.SalmonSearch.open(), false);
+  otherDialog = null;
   let prevented = false;
   emit(listeners.doc, 'keydown', { ctrlKey: true, key: 'k', preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
@@ -645,7 +814,99 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   assert.equal(dialogEl.open, true);
   emit(listeners.doc, 'keydown', { key: 'Escape', preventDefault() {} });
   assert.equal(dialogEl.open, false);
+
+  // Reopen after an import, then refresh while already open.
+  windowObj.SALMON_DATA = {jobs:[],shifts:[]};
+  windowObj.SalmonSearch.open('本期记录');
+  assert.match(resultsEl.innerHTML, /暂无可查询/);
+  windowObj.SalmonSearch.close();
+  windowObj.SALMON_DATA = data;
+  windowObj.SalmonSearch.open();
+  assert.doesNotMatch(resultsEl.innerHTML, /暂无可查询/);
+  assert.match(resultsEl.innerHTML, /data-search-job="job-4"/);
+  activeShift = 'shift-1';
+  windowObj.SalmonSearch.refresh();
+  assert.match(resultsEl.innerHTML, /data-search-job="job-1"/);
+  assert.doesNotMatch(resultsEl.innerHTML, /data-search-job="job-4"/);
+  windowObj.SalmonSearch.run('横纲胜率');
+  assert.match(resultsEl.innerHTML, /1 场击倒 \/ 1 场未击倒/);
+  assert.doesNotMatch(resultsEl.innerHTML, /平均通过/);
+
+  windowObj.SALMON_DATA = {jobs:[
+    makeJob({id:'a',gradeId:7,grade:'达人+3',gradePoint:99}),
+    makeJob({id:'b',gradeId:8,grade:'传说',gradePoint:40})
+  ]};
+  windowObj.SalmonSearch.run('平均段位分数');
+  assert.match(resultsEl.innerHTML, /单场范围 达人\+3 99–传说 40/);
+  assert.doesNotMatch(resultsEl.innerHTML, /69\.5|单场范围 99–40/);
+  assert.match(resultsEl.innerHTML, /传说 · 40 分（1 场）/);
 });
+
+test('translated guidance, quick queries, filters and statistics use complete phrases and preserve the actual query', () => {
+  const badge = {}, input = {value:''}, results = {}, clicks = {}, events = {};
+  const dialog = {
+    open:false,
+    querySelector(sel) { return sel === '#search-input' ? input : sel === '#search-results' ? results : null; },
+    showModal() { this.open = true; },
+    addEventListener(name, fn) { clicks[name] = fn; }
+  };
+  const nav = {querySelector: () => badge, addEventListener() {}};
+  const data = sampleData();
+  const window = {
+    navigator:{platform:'MacIntel'}, SALMON_DATA:data,
+    addEventListener(name, fn) { events[name] = fn; },
+    dispatchEvent(evt) { events[evt.type]?.(evt); }
+  };
+  const ctx = vm.createContext({window,Event});
+  for (const name of ['i18n-catalog','reference-i18n','i18n','search-engine']) {
+    vm.runInContext(distSource(name + '.js'), ctx);
+  }
+  ctx.document = {
+    readyState:'complete',documentElement:{dataset:{}},addEventListener(){},
+    querySelector: sel => sel === '#nav-search' ? nav : sel === '#search-dialog' ? dialog : null
+  };
+  vm.runInContext(distSource('search.js'), ctx);
+  window.SalmonI18n.set('en');
+  assert.equal(badge.textContent, '⌘K');
+  const {SalmonSearch:ui, SalmonSearchEngine:engine, SalmonI18n:i18n} = window;
+  const check = html => {
+    const texts = [...html.matchAll(/>([^<>]+)<|(?:aria-label|placeholder|title)="([^"]+)"/g)];
+    for (const [,body,attr] of texts) {
+      const source = (body ?? attr).trim();
+      assert.doesNotMatch(i18n.t(source,'en'), /[\u3400-\u9fff]/, source);
+      assert.doesNotMatch(i18n.t(source,'ja'), /[场胜败团击战队过险档个鳞鱼联级暂]/, source);
+    }
+  };
+  ui.open(); check(dialog.innerHTML);
+  const queries = engine.quickQueries(data, 'shift-1');
+  for (const raw of queries) {
+    const expected = engine.parseQuery(raw, data, 'shift-1');
+    for (const lang of ['zh-TW', 'en', 'ja', 'inkling']) {
+      const text = i18n.t(raw, lang);
+      const actual = engine.parseQuery(text, data, 'shift-1');
+      for (const field of ['scope', 'filters', 'metric', 'operation', 'limit']) {
+        assert.deepEqual(actual[field], expected[field], text + ' / ' + field);
+      }
+    }
+  }
+  for (const query of [...queries,'本期记录','打横纲时击倒高塔鱼最多','平均段位分数','横纲胜率','烤架鱼',
+    '用滚筒的场次','金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
+    '平均团队红蛋','危险度高于500胜率','未知问题']) {
+    ui.run(query); check(results.innerHTML);
+  }
+  const query = queries[4];
+  clicks.click({target:{dataset:{searchChip:query}}});
+  assert.equal(input.value, 'Current shift top 3 by Golden Eggs');
+  assert.match(results.innerHTML, /data-search-job=/);
+  i18n.set('ja');
+  assert.equal(input.value, '今シフトの金イクラ上位3回');
+  assert.equal(ui.run(input.value).spec.raw, query);
+  assert.equal(ui.run('本期记录').spec.raw,'本期记录');
+  assert.equal(i18n.t('已解析查询条件','zh-TW'),'已辨識的搜尋條件');
+  assert.equal(i18n.t('3 场通过 / 2 场失败','ja'),'クリア3回 / 失敗2回');
+  assert.equal(i18n.t('共 2 场并列','inkling'),'2 jobs tied');
+});
+
 
 test('HTTP server serves search static assets, index.html wiring, and real imported snapshot executes cross-shift search', async t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'salmon-search-e2e-'));

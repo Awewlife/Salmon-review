@@ -1,6 +1,7 @@
 'use strict';
 window.SalmonSearchEngine = (() => {
   const DEFAULT_FILTERS = Object.freeze({
+    rule: null,
     stage: null,
     weapon: null,
     special: null,
@@ -14,6 +15,8 @@ window.SalmonSearchEngine = (() => {
     failedWave: null,
     minHazard: null,
     maxHazard: null,
+    minHazardExclusive: null,
+    maxHazardExclusive: null,
     grade: null
   });
 
@@ -45,7 +48,7 @@ window.SalmonSearchEngine = (() => {
     'boss.team': Object.freeze({ key: 'boss.team', label: '团队击杀', unit: '只', summable: true }),
     'boss.appeared': Object.freeze({ key: 'boss.appeared', label: '出现数量', unit: '只', summable: true }),
     'hazard': Object.freeze({ key: 'hazard', label: '危险度', unit: '%', summable: false }),
-    'gradePoint': Object.freeze({ key: 'gradePoint', label: '段位分数', unit: '', summable: false }),
+    'gradePoint': Object.freeze({ key: 'gradePoint', label: '段位分数', unit: '', summable: true }),
     'passedWaves': Object.freeze({ key: 'passedWaves', label: '通过波次', unit: '波', summable: true }),
     'jobPoint': Object.freeze({ key: 'jobPoint', label: '打工点数', unit: 'p', summable: true }),
     'scales.gold': Object.freeze({ key: 'scales.gold', label: '金鳞片', unit: '片', summable: true }),
@@ -55,6 +58,13 @@ window.SalmonSearchEngine = (() => {
   });
 
   const ALIASES = Object.freeze({
+    rules: Object.freeze({
+      BIG_RUN: ['大型跑', '大跑', 'big run', 'bigrun', 'ビッグラン'],
+      REGULAR: ['常规打工', '常規打工', '普通打工', '一般打工', 'regular shift', '通常バイト']
+    }),
+    weaponFamilies: Object.freeze({
+      '滚筒': ['滚筒', '滾筒', 'roller', 'rollers', 'ローラー']
+    }),
     bosses: Object.freeze({
       '垫肩飞鱼': ['垫肩飞鱼', '墊肩飛魚', '垃圾桶', '导弹', '飞鱼', '肩垫', 'flyfish', 'カタパッド'],
       '高塔鱼': ['高塔鱼', '高塔魚', '铁塔', '高塔', '激光塔', 'stinger', 'タワー'],
@@ -79,6 +89,7 @@ window.SalmonSearchEngine = (() => {
       '头目联合': ['头目联合', '頭目聯合', '三头目', '三頭目', '三王', 'triumvirate', 'オカシラ連合']
     }),
     stages: Object.freeze({
+      '海女美术大学': ['海女美术大学', '海女美術大學', '海女美術大学', 'inkblot art academy'],
       '漂浮落难船': ['漂浮落难船', '漂浮落難船', '落难船', '落難船', '破船', '难破船', '難破船', '沉船', "marooner's bay", 'marooners bay', '難破船ドン・ブラコ'],
       '鲑坝': ['鲑坝', '鮭壩', '水坝', '水壩', '大坝', '大壩', 'spawning grounds', 'シェケナダム'],
       '新卷堡': ['新卷堡', '卷堡', '城堡', 'sockeye station', 'アラマキ砦'],
@@ -333,6 +344,8 @@ window.SalmonSearchEngine = (() => {
     const a = normalize(actual).trim();
     const e = normalize(expected).trim();
     if (!a || !e) return false;
+    const family = ALIASES.weaponFamilies[expected];
+    if (Array.isArray(family)) return family.some(alias => a.includes(alias));
     if (a === e) return true;
     return a.includes(e);
   }
@@ -393,6 +406,7 @@ window.SalmonSearchEngine = (() => {
     const tags = [];
     tags.push(s.scope === 'current_shift' ? '范围：当前排班' : '范围：全部历史');
     if (s.excludeInvalid !== false) tags.push('排除掉线与不完整局');
+    if (f.rule) tags.push(f.rule === 'BIG_RUN' ? '模式：大型跑' : '模式：常规打工');
     if (f.stage) tags.push(`地图：${f.stage}`);
     if (f.weapon) tags.push(`武器：${f.weapon}`);
     if (f.special) tags.push(`特殊武器：${f.special}`);
@@ -406,12 +420,11 @@ window.SalmonSearchEngine = (() => {
     if (f.failedWave) tags.push(`结果：第 ${f.failedWave} 波失败`);
     else if (f.outcome === 'clear') tags.push('结果：通过');
     else if (f.outcome === 'fail') tags.push('结果：未通过');
-    if (f.minHazard !== null && f.minHazard !== undefined && f.maxHazard !== null && f.maxHazard !== undefined) {
-      tags.push(f.minHazard === f.maxHazard ? `危险度：${f.minHazard}%` : `危险度：${f.minHazard}%–${f.maxHazard}%`);
-    } else if (f.minHazard !== null && f.minHazard !== undefined) {
-      tags.push(`危险度 ≥ ${f.minHazard}%`);
-    } else if (f.maxHazard !== null && f.maxHazard !== undefined) {
-      tags.push(`危险度 ≤ ${f.maxHazard}%`);
+    if (f.minHazard != null && f.minHazard === f.maxHazard && !f.minHazardExclusive && !f.maxHazardExclusive) {
+      tags.push(`危险度 = ${f.minHazard}%`);
+    } else {
+      if (f.minHazard != null) tags.push(`危险度 ${f.minHazardExclusive ? '>' : '≥'} ${f.minHazard}%`);
+      if (f.maxHazard != null) tags.push(`危险度 ${f.maxHazardExclusive ? '<' : '≤'} ${f.maxHazard}%`);
     }
     if (f.grade) tags.push(`段位：${f.grade}`);
     if (s.metric && s.metric.label) {
@@ -425,7 +438,7 @@ window.SalmonSearchEngine = (() => {
       sum: '方式：合计',
       avg: '方式：平均值',
       count: '方式：计数',
-      win_rate: '方式：通过率',
+      win_rate: f.king ? '方式：头目击倒率' : '方式：通过率',
       list: '方式：对局列表'
     };
     if (s.operation && opLabels[s.operation]) tags.push(opLabels[s.operation]);
@@ -498,7 +511,7 @@ window.SalmonSearchEngine = (() => {
     const dyn = extractDynamicEntities(data);
 
     // 1. Scope
-    if (matchRegex(/(?:当前排班|本次排班|本排班|这一期|本期|这期|本轮|current\s*shift)/, m => `scope:${m[0]}`)) {
+    if (matchRegex(/(?:当前排班|目前排班|本次排班|本排班|这一期|本期|这期|本轮|今シフト|このシフト|現在のシフト|(?:current|this)\s*shift)/, m => `scope:${m[0]}`)) {
       spec.scope = 'current_shift';
       spec.shiftId = currentShiftId ?? data?.shifts?.[0]?.id ?? null;
     } else if (matchRegex(/(?:全部历史|全历史|历史记录|历史|全部|所有|all\s*time)/, m => `scope:${m[0]}`)) {
@@ -519,32 +532,36 @@ window.SalmonSearchEngine = (() => {
       }
     }
 
-    // 3. Hazard thresholds (before bare hazard metric and top-N numbers)
+    for (const entry of buildAliasEntries(ALIASES.rules)) {
+      const hit = findToken(remaining, entry.norm);
+      if (!hit) continue;
+      spec.filters.rule = entry.canonical;
+      mark(hit.start, hit.end, 'rule:' + entry.canonical);
+      break;
+    }
+
+    // 3. Keep open bounds explicit, including for decimal hazard levels.
     if (matchRegex(/(?:满危险度|危险度满|满危|max\s*hazard)/, m => `hazard:${m[0]}`)) {
       spec.filters.minHazard = 333;
-    } else {
-      let hm;
-      if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:>=|≥|大于等于|不少于|不低于|至少)\s*(\d+(?:\.\d+)?)\s*%?/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(\d+(?:\.\d+)?)\s*%?\s*(?:以上|及以上|或以上|起|\+)/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:以上|及以上|或以上)\s*(?:危险度|危度)/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:<=|≤|小于等于|不超过|不高于|至多)\s*(\d+(?:\.\d+)?)\s*%?/, m => `maxHazard:${m[1]}`))) {
-        spec.filters.maxHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(\d+(?:\.\d+)?)\s*%?\s*(?:以下|及以下|以内)/, m => `maxHazard:${m[1]}`))) {
-        spec.filters.maxHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:以下|及以下|以内)\s*(?:危险度|危度)/, m => `maxHazard:${m[1]}`))) {
-        spec.filters.maxHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%\s*(?:以上|及以上|或以上)/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%\s*(?:以下|及以下|以内)/, m => `maxHazard:${m[1]}`))) {
-        spec.filters.maxHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(?:危险度|危度|danger|hazard)\s*(?:=|==|为|是|达到|达)?\s*(\d+(?:\.\d+)?)\s*%?/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
-      } else if ((hm = matchRegex(/(\d+(?:\.\d+)?)\s*%?\s*(?:危险度|危度)/, m => `minHazard:${m[1]}`))) {
-        spec.filters.minHazard = parseFloat(hm[1]);
+    }
+    const hazard = /(?:(危险度|危度|danger|hazard)\s*)?(?:(大于等于|小于等于|不低于|不高于|不少于|不超过|至少|至多|等于|大于|超过|高于|小于|低于|达到|达|为|是|>=|<=|==|[≥≤=<>])\s*)?(\d+(?:\.\d+)?)(\s*%)?(?:\s*(及以上|或以上|以上|起|\+|及以下|或以下|以下|以内))?(?:\s*(危险度|危度|danger|hazard))?/g;
+    const bounds = spec.filters;
+    for (const m of remaining.matchAll(hazard)) {
+      const [, prefix, op, rawValue, percent, suffix, postfix] = m;
+      const continuation = op && (bounds.minHazard != null || bounds.maxHazard != null);
+      if (!prefix && !postfix && !(percent && (op || suffix)) && !continuation) continue;
+      const value = Number(rawValue);
+      const equal = /^(?:等于|==|=|为|是)$/.test(op);
+      const upper = /^(?:小于等于|不高于|不超过|至多|小于|低于|<=|≤|<)$/.test(op) || /以下|以内/.test(suffix);
+      if (equal || !upper) {
+        bounds.minHazard = value;
+        bounds.minHazardExclusive = /^(?:大于|超过|高于|>)$/.test(op);
       }
+      if (equal || upper) {
+        bounds.maxHazard = value;
+        bounds.maxHazardExclusive = /^(?:小于|低于|<)$/.test(op);
+      }
+      mark(m.index, m.index + m[0].length, `hazard:${m[0].trim()}`);
     }
 
     // 4. Failed wave (e.g. "第1波失败", "W2失败", "三波翻车")
@@ -592,6 +609,16 @@ window.SalmonSearchEngine = (() => {
       }
     }
 
+    if (!spec.filters.weapon) {
+      for (const entry of buildAliasEntries(ALIASES.weaponFamilies)) {
+        const hit = findToken(remaining, entry.norm);
+        if (!hit) continue;
+        spec.filters.weapon = entry.canonical;
+        mark(hit.start, hit.end, 'weapon:' + entry.canonical);
+        break;
+      }
+    }
+
     // 6. Stages (alias + dynamic, longest first)
     const stageEntries = buildAliasEntries(ALIASES.stages, dyn.stages);
     for (const entry of stageEntries) {
@@ -616,15 +643,18 @@ window.SalmonSearchEngine = (() => {
 
     // 8. Bosses (alias + dynamic, longest first, with boss vs event disambiguation)
     const bossEntries = buildAliasEntries(ALIASES.bosses, dyn.bosses);
-    const hasKillVerbInNorm = /(?:击杀|杀怪|杀敌|打倒|击倒|讨伐|消灭|干掉|处理|清怪|清|杀|kill|kills|defeat)/.test(norm);
+    const hasKillVerbInNorm = /(?:击杀|擊殺|杀怪|杀敌|打倒|击倒|擊倒|讨伐|討伐|消灭|干掉|处理|清怪|清|杀|kill|kills|defeat)/.test(norm);
     const hasEventCueInNorm = /(?:进发|来袭|喷发|寻找|事件|胜率|通过率|通关率|过关率|成功率|波次|几波|event)/.test(norm);
+    let bossHit;
     for (const entry of bossEntries) {
       const hit = findToken(remaining, entry.norm);
       if (hit) {
-        if (!spec.filters.event && DUAL_BOSS_TO_EVENT[entry.canonical] && !hasKillVerbInNorm && hasEventCueInNorm) {
+        const grillerEvent = entry.canonical === '烤架鱼' && !/出现|刷出|最多|最少|数量/.test(norm);
+        if (!spec.filters.event && DUAL_BOSS_TO_EVENT[entry.canonical] && !hasKillVerbInNorm && (hasEventCueInNorm || grillerEvent)) {
           spec.filters.event = DUAL_BOSS_TO_EVENT[entry.canonical];
           mark(hit.start, hit.end, `event:${spec.filters.event}`);
         } else {
+          bossHit = hit;
           spec.filters.boss = entry.canonical;
           mark(hit.start, hit.end, `boss:${entry.canonical}`);
         }
@@ -634,24 +664,38 @@ window.SalmonSearchEngine = (() => {
 
     // 9. Kings
     const kingEntries = buildAliasEntries(ALIASES.kings, dyn.kings);
+    let kingHit;
     for (const entry of kingEntries) {
       const hit = findToken(remaining, entry.norm);
       if (hit) {
+        kingHit = hit;
         spec.filters.king = entry.canonical;
         mark(hit.start, hit.end, `king:${entry.canonical}`);
         break;
       }
     }
-    if (!spec.filters.king) {
-      if (matchRegex(/(?:头目鲑鱼|头目战|头目|boss战|ex-?wave|ex\s*wave|ex波|打王|王战|遇到王|打过王)/, m => `king:${m[0]}`)) {
+    if (!kingHit) {
+      const generic = matchRegex(/(?:头目鲑鱼|头目战|头目|頭目戰|頭目|オカシラ戦|king salmonid|king battle|boss战|ex-?wave|ex\s*wave|ex波|打王|王战|遇到王|打过王)/, m => `king:${m[0]}`);
+      if (generic) {
         spec.filters.king = '__ANY__';
+        kingHit = {start: generic.index, end: generic.index + generic[0].length};
       }
     }
-    if (spec.filters.king) {
-      if (matchRegex(/(?:未能击倒|未击倒|没击倒|没打过|没打死|没打赢|讨伐失败|打输|未通过|失败|输了|fail|failed)/, m => `kingClear:false:${m[0]}`)) {
-        spec.filters.kingClear = false;
-      } else if (matchRegex(/(?:讨伐成功|击倒|打倒|打败|打赢|赢了|讨伐|战胜|clear|defeat)/, m => `kingClear:true:${m[0]}`)) {
-        spec.filters.kingClear = true;
+    // A rate needs both outcomes. A defeat verb attached to a Boss Salmonid
+    // (e.g. 打横纲时击倒高塔鱼最多) is a metric, not the result of the King battle.
+    const rateCue = /胜率|勝率|通过率|通過率|通关率|过关率|成功率|击倒率|讨伐率|クリア率|討伐率|(?:win|clear|defeat)\s*rate/;
+    if (kingHit && !rateCue.test(remaining)) {
+      const outcomes = /(未能击倒|未击倒|没击倒|没打过|没打死|没打赢|讨伐失败|打输|未通过|失败|输了|failed|fail)|讨伐成功|击倒|打倒|打败|打赢|赢了|讨伐|战胜|clear|defeat/g;
+      for (const m of remaining.matchAll(outcomes)) {
+        const end = m.index + m[0].length;
+        if (bossHit) {
+          const nextTo = hit => (end <= hit.start && !norm.slice(end, hit.start).trim())
+            || (m.index >= hit.end && !norm.slice(hit.end, m.index).trim());
+          if (!nextTo(kingHit) || (end <= bossHit.start && nextTo(bossHit))) continue;
+        }
+        spec.filters.kingClear = !m[1];
+        mark(m.index, end, `kingClear:${spec.filters.kingClear}:${m[0]}`);
+        break;
       }
     }
 
@@ -700,13 +744,13 @@ window.SalmonSearchEngine = (() => {
 
     // 13. Primary operations (win_rate, top, bottom, avg) BEFORE outcome so "胜率"/"通过率" don't set outcome
     let explicitOp = false;
-    if (matchRegex(/(?:胜率|通过率|通关率|过关率|成功率|win\s*rate|clear\s*rate)/, m => `op:win_rate:${m[0]}`)) {
+    if (matchRegex(rateCue, m => 'op:win_rate:' + m[0])) {
       spec.operation = 'win_rate';
       explicitOp = true;
     }
 
     if (!spec.operation) {
-      const bmExplicit = matchRegex(/(?:倒数|bottom|worst|lowest)\s*(?:前|第)?\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:bottom:${m[0]}`);
+      const bmExplicit = matchRegex(/(?:倒数|倒數|下位|bottom|worst|lowest)\s*(?:前|第)?\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:bottom:${m[0]}`);
       if (bmExplicit) {
         spec.operation = 'bottom';
         spec.limit = clampLimit(parseChineseOrArabicNumber(bmExplicit[1]), 5);
@@ -729,7 +773,7 @@ window.SalmonSearchEngine = (() => {
     }
 
     if (!spec.operation) {
-      const tmExplicit = matchRegex(/(?:前|\btop)\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:top:${m[0]}`);
+      const tmExplicit = matchRegex(/(?:前|上位|\btop)\s*([一二两兩三四五六七八九十\d]+)\s*(?:场|局|名|个)?/, m => `op:top:${m[0]}`);
       if (tmExplicit) {
         spec.operation = 'top';
         spec.limit = clampLimit(parseChineseOrArabicNumber(tmExplicit[1]), 5);
@@ -759,7 +803,8 @@ window.SalmonSearchEngine = (() => {
     }
 
     // Detect secondary operation cues (before consuming metrics/outcomes)
-    const hasMaxCue = /(?:最多|最高|最大|纪录|记录|最好|峰值|之最|最高值|最好成绩|\bmax\b|\bmaximum\b|\bhighest\b|\bmost\b|\brecord\b|\bbest\b)/.test(remaining);
+    const hasMaxCue = /(?:最多|最高|最大|纪录|最好|峰值|之最|最高值|最好成绩|\bmax\b|\bmaximum\b|\bhighest\b|\bmost\b|\brecord\b|\bbest\b)/.test(remaining);
+    const hasListCue = /记录|記錄|記録|列表|场次|場次|哪些局|哪些场|\brecords\b/.test(remaining) || /历史记录/.test(norm);
     const hasMinCue = /(?:最少|最低|最小|最差|最惨|最低值|\bmin\b|\bminimum\b|\blowest\b|\bleast\b|\bfewest\b)/.test(remaining);
     const hasSumCue = /(?:合计|总计|总共|一共|累计|总数|总和|共搬|共杀|共获|共得|\bsum\b|\btotal\b)/.test(remaining);
     const hasStrictMatchCountCue = /(?:多少场|几场|几局|多少局|打了几|打了多少|场数|局数|场次数量|场次数|遇到.{0,8}(?:几次|多少次)|\bcount\b|how\s+many\s+(?:games|matches|shifts))/.test(remaining);
@@ -767,7 +812,7 @@ window.SalmonSearchEngine = (() => {
     const hasHowMuchCue = /(?:多少|几(?:颗|只|片|次|波|点))/.test(remaining);
 
     // 14. Subject (team vs personal)
-    const isTeam = /(?:团队|全队|队伍|全员|\bteam\b)/.test(remaining);
+    const isTeam = /(?:团队|團隊|全队|全隊|队伍|全员|チーム|\bteam\b)/.test(remaining);
 
     // 15. Metrics (check before outcome so "通过波次" doesn't trigger outcome='clear')
     const setMetric = (key, boss = null) => {
@@ -787,15 +832,15 @@ window.SalmonSearchEngine = (() => {
         setMetric('jobPoint');
       } else if (matchRegex(/(?:通过波次|通过几波|平均波次|场均波次|波次|波数|过几波|passed\s*waves?)/, m => `metric:passedWaves:${m[0]}`)) {
         setMetric('passedWaves');
-      } else if (matchRegex(/(?:被救援|被救|倒地|阵亡|死亡|死得|死了|死最少|死最多|变泳圈|泳圈|\brescued\b|\bdeaths?\b)/, m => `metric:me.deaths:${m[0]}`)) {
+      } else if (matchRegex(/(?:被救援|被救|倒地|やられた回数|阵亡|死亡|死得|死了|死最少|死最多|变泳圈|泳圈|\brescued\b|\bdeaths?\b)/, m => `metric:me.deaths:${m[0]}`)) {
         setMetric('me.deaths');
       } else if (matchRegex(/(?:救队友|救人|救援|救起|拉人|\brescues?\b)/, m => `metric:me.rescues:${m[0]}`)) {
         setMetric('me.rescues');
       } else if (matchRegex(/(?:协助搬蛋|协助交蛋|协助金蛋|协助蛋|协助|助攻|传蛋|\bassist\b)/, m => `metric:me.assist:${m[0]}`)) {
         setMetric('me.assist');
-      } else if (matchRegex(/(?:红蛋|普通鲑鱼卵|普通蛋|power\s*eggs?|\bpower\b)/, m => `metric:power:${m[0]}`)) {
+      } else if (matchRegex(/(?:红蛋|紅蛋|普通鲑鱼卵|普通蛋|チームのイクラ|power\s*eggs?|\bpower\b)/, m => `metric:power:${m[0]}`)) {
         setMetric(isTeam ? 'team.power' : 'me.power');
-      } else if (matchRegex(/(?:搬蛋|交蛋|金蛋|金鲑鱼卵|搬了多少蛋|搬多少蛋|golden\s*eggs?|\beggs?\b)/, m => `metric:eggs:${m[0]}`)) {
+      } else if (matchRegex(/(?:搬蛋|交蛋|金蛋|金イクラ|金鲑鱼卵|搬了多少蛋|搬多少蛋|golden\s*eggs?|\beggs?\b)/, m => `metric:eggs:${m[0]}`)) {
         setMetric(isTeam ? 'team.eggs' : 'me.eggs');
       } else if (matchRegex(/(?:危险度|危度|\bdanger\b|\bhazard\b)/, m => `metric:hazard:${m[0]}`)) {
         setMetric('hazard');
@@ -806,19 +851,19 @@ window.SalmonSearchEngine = (() => {
       } else if (spec.filters.boss) {
         if (matchRegex(/(?:出现数量|出现|刷出|刷新|刷了|刷最多|出最多|\bpop\b|\bappeared\b)/, m => `metric:boss.appeared:${m[0]}`)) {
           setMetric('boss.appeared', spec.filters.boss);
-        } else if (matchRegex(/(?:杀怪|击杀|杀敌|打怪|清怪|击倒|打倒|讨伐|消灭|干掉|处理|杀|\bkills?\b|\bdefeat\b)/, m => `metric:boss.kill:${m[0]}`)) {
+        } else if (matchRegex(/(?:杀怪|击杀|擊殺|杀敌|打怪|清怪|击倒|擊倒|打倒|讨伐|討伐数|消灭|干掉|处理|杀|\bkills?\b|\bdefeat\b)/, m => `metric:boss.kill:${m[0]}`)) {
           setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
         } else if (!hasAnyCountCue && !/(?:的局|的场|场次|列表|哪些场|哪些局)/.test(remaining)) {
           setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
         }
-      } else if (matchRegex(/(?:杀巨大鲑鱼|巨大鲑鱼击杀|杀boss|打boss|杀怪|击杀|杀敌|打怪|清怪|杀了|\bkills?\b)/, m => `metric:kills:${m[0]}`)) {
+      } else if (matchRegex(/(?:杀巨大鲑鱼|巨大鲑鱼击杀|杀boss|打boss|杀怪|击杀|擊殺|オオモノ討伐数|杀敌|打怪|清怪|杀了|\bkills?\b)/, m => `metric:kills:${m[0]}`)) {
         setMetric(isTeam ? 'team.kills' : 'me.kills');
       }
     }
 
     // 16. Outcome (if not win_rate and not already set by failedWave)
     if (spec.operation !== 'win_rate' && !spec.filters.outcome) {
-      if (matchRegex(/(?:未通过|没通过|没过|失败|翻车|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
+      if (matchRegex(/(?:未通过|没通过|没过|失败|失敗|翻车|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
         spec.filters.outcome = 'fail';
       } else if (matchRegex(/(?:通过|通关|过关|胜利|赢了|全过|\bclear\b|\bcleared\b|\bwin\b|\bwon\b)/, m => `outcome:clear:${m[0]}`)) {
         spec.filters.outcome = 'clear';
@@ -830,7 +875,7 @@ window.SalmonSearchEngine = (() => {
     const isSummable = !!metricMeta?.summable;
 
     if (!spec.operation) {
-      if (hasMaxCue) {
+      if (hasMaxCue && !hasMinCue) {
         spec.operation = 'max';
         explicitOp = true;
         matched.push('op:max');
@@ -856,6 +901,10 @@ window.SalmonSearchEngine = (() => {
         spec.operation = 'count';
         explicitOp = true;
         matched.push('op:count');
+      } else if (hasListCue) {
+        spec.operation = 'list';
+        spec.limit = 10;
+        matched.push('op:list');
       } else if (spec.metric) {
         if (hasHowMuchCue && isSummable) {
           spec.operation = 'sum';
@@ -881,9 +930,6 @@ window.SalmonSearchEngine = (() => {
     if (spec.operation && metricOps.has(spec.operation) && !spec.metric) {
       if (spec.filters.boss) {
         setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
-      } else if (spec.operation === 'max' && /记录/.test(norm) && hasAnyFilter(spec.filters)) {
-        spec.operation = 'list';
-        spec.limit = 10;
       } else {
         spec.operation = null;
         explicitOp = false;
@@ -951,6 +997,7 @@ window.SalmonSearchEngine = (() => {
   function matchesFilters(job, filters) {
     if (!job || !filters) return true;
 
+    if (filters.rule && job.rule !== filters.rule) return false;
     if (filters.stage) {
       if (!matchesEntity(job.stage?.name, filters.stage, ALIASES.stages)) return false;
     }
@@ -978,7 +1025,7 @@ window.SalmonSearchEngine = (() => {
       }
     }
     if (filters.kingClear !== null && filters.kingClear !== undefined) {
-      if (!job.king || Boolean(job.king.clear) !== filters.kingClear) return false;
+      if (job.king?.clear !== filters.kingClear) return false;
     }
     if (filters.teammate) {
       const players = Array.isArray(job.players) ? job.players.filter(p => p && !p.me) : [];
@@ -987,13 +1034,11 @@ window.SalmonSearchEngine = (() => {
       const partial = exact || players.some(p => normalize(p.name).includes(target));
       if (!partial) return false;
     }
-    if (filters.event) {
+    if (filters.event || filters.tide) {
       const waves = Array.isArray(job.waves) ? job.waves : [];
-      if (!waves.some(w => w && matchesEntity(w.event, filters.event, ALIASES.events))) return false;
-    }
-    if (filters.tide) {
-      const waves = Array.isArray(job.waves) ? job.waves : [];
-      if (!waves.some(w => w && matchesEntity(w.tide, filters.tide, ALIASES.tides))) return false;
+      if (!waves.some(w => w &&
+        (!filters.event || matchesEntity(w.event, filters.event, ALIASES.events)) &&
+        (!filters.tide || matchesEntity(w.tide, filters.tide, ALIASES.tides)))) return false;
     }
     if (filters.outcome === 'clear' && job.clear !== true) return false;
     if (filters.outcome === 'fail' && job.clear !== false) return false;
@@ -1001,10 +1046,12 @@ window.SalmonSearchEngine = (() => {
       if (job.clear !== false || job.failedWave !== filters.failedWave) return false;
     }
     if (filters.minHazard !== null && filters.minHazard !== undefined) {
-      if (!Number.isFinite(job.hazard) || job.hazard < filters.minHazard) return false;
+      if (!Number.isFinite(job.hazard) || job.hazard < filters.minHazard ||
+          (filters.minHazardExclusive && job.hazard === filters.minHazard)) return false;
     }
     if (filters.maxHazard !== null && filters.maxHazard !== undefined) {
-      if (!Number.isFinite(job.hazard) || job.hazard > filters.maxHazard) return false;
+      if (!Number.isFinite(job.hazard) || job.hazard > filters.maxHazard ||
+          (filters.maxHazardExclusive && job.hazard === filters.maxHazard)) return false;
     }
     if (filters.grade) {
       if (!matchesGrade(job, filters.grade)) return false;
@@ -1095,18 +1142,68 @@ window.SalmonSearchEngine = (() => {
     return metric.boss ? `${metric.label}（${metric.boss}）` : metric.label;
   }
 
+  // Statistics use jobs. The timeline supplies the numbering shown by the
+  // overview and detail routes, including gaps left by disconnected players.
+  function searchScope(data, spec) {
+    const current = spec.scope === 'current_shift';
+    const inScope = j => j && (!current || (spec.shiftId != null && j.shift === spec.shiftId));
+    const invalid = j => j.interrupted === true || j.supported === false;
+    const indices = new Map();
+    const excluded = new Set();
+    for (const job of data?.chartJobs ?? []) {
+      if (!inScope(job)) continue;
+      if (invalid(job)) excluded.add(job.id);
+      else if (job.index != null) indices.set(job.id, job.index);
+    }
+    for (const job of data?.excluded ?? []) {
+      if (inScope(job)) excluded.add(job.id);
+    }
+    const validJobs = [];
+    for (const job of data?.jobs ?? []) {
+      if (!inScope(job)) continue;
+      if (spec.excludeInvalid !== false && invalid(job)) {
+        excluded.add(job.id);
+        continue;
+      }
+      const index = indices.get(job.id);
+      validJobs.push(index != null && index !== job.index ? {...job, index} : job);
+    }
+    // Archived exclusions lack a shift ID in existing snapshots. Per-shift
+    // counts also include incomplete jobs missing from both arrays.
+    const shifts = (data?.shifts ?? []).filter(s => !current || s.id === spec.shiftId);
+    const omitted = shifts.reduce((n,s) => n + (s.interrupted ?? 0) + (s.excluded ?? 0), 0);
+    const excludedCount = spec.excludeInvalid === false ? 0 : Math.max(excluded.size, omitted);
+    return { validJobs, excludedCount, totalCandidateJobs: validJobs.length + excludedCount };
+  }
+
+  function groupGradeScores(scored) {
+    const groups = new Map();
+    for (const {job} of scored) {
+      const rank = gradeRankOf(job);
+      const grade = GRADE_TABLE[rank]?.canonical ?? job.grade ?? '未知';
+      const group = groups.get(grade) ?? {grade, rank, count: 0, sum: 0};
+      group.count++;
+      group.sum += job.gradePoint;
+      groups.set(grade, group);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.rank - b.rank)
+      .map(g => ({...g, avg: g.sum / g.count}));
+  }
+
   function executeQuery(rawSpec, data) {
     const spec = normalizeSpecForExecution(rawSpec);
     const tags = spec.tags;
+    const {validJobs, excludedCount, totalCandidateJobs} = searchScope(data, spec);
 
-    if (!data || !Array.isArray(data.jobs) || data.jobs.length === 0) {
+    if (!data?.jobs?.length) {
       return {
         ok: false,
         status: 'no_data',
         kind: 'empty',
         spec,
-        totalCandidateJobs: 0,
-        excludedCount: 0,
+        totalCandidateJobs,
+        excludedCount,
         matchedCount: 0,
         items: [],
         tieCount: 0,
@@ -1114,21 +1211,6 @@ window.SalmonSearchEngine = (() => {
         tags,
         message: '暂无可查询的打工数据。'
       };
-    }
-
-    const scopedJobs = spec.scope === 'current_shift'
-      ? data.jobs.filter(job => job && spec.shiftId !== null && job.shift === spec.shiftId)
-      : data.jobs.filter(Boolean);
-
-    const totalCandidateJobs = scopedJobs.length;
-    let excludedCount = 0;
-    const validJobs = [];
-    for (const job of scopedJobs) {
-      if (spec.excludeInvalid !== false && (job.interrupted === true || job.supported === false)) {
-        excludedCount++;
-        continue;
-      }
-      validJobs.push(job);
     }
 
     if (!spec.operation || spec.confidence <= 0) {
@@ -1144,7 +1226,7 @@ window.SalmonSearchEngine = (() => {
         tieCount: 0,
         summary: null,
         tags,
-        message: '暂时无法理解这个问题。可以试试问“我杀怪最多的是哪一场”、“杀垫肩飞鱼最多的一场”、“我在漂浮落难船的胜率是多少”或“本期搬蛋前3场”。'
+        message: '暂时没看懂这个查询条件。'
       };
     }
 
@@ -1172,13 +1254,14 @@ window.SalmonSearchEngine = (() => {
     if (spec.operation === 'list') {
       const limit = clampLimit(spec.limit, 10);
       const sliced = newestMatched.slice(0, limit);
-      const items = sliced.map((job, idx) => ({
-        rank: idx + 1,
-        job,
-        value: null,
-        displayValue: job.clear ? '通过' : (job.failedWave ? `W${job.failedWave} 失败` : '失败'),
-        tied: false
-      }));
+      const items = sliced.map((job, idx) => {
+        const value = metricValue(job, spec.metric);
+        return {
+          rank: idx + 1, job, value, tied: false,
+          displayValue: spec.metric ? (value == null ? '—' : formatValue(value, spec.metric, job))
+            : job.clear ? '通过' : (job.failedWave ? `W${job.failedWave} 失败` : '失败')
+        };
+      });
       return {
         ok: true,
         status: 'ok',
@@ -1197,82 +1280,45 @@ window.SalmonSearchEngine = (() => {
           shownCount: items.length
         },
         tags,
-        message: `共找到 ${matched.length} 场符合条件的有效对局${matched.length > items.length ? `，以下展示最新 ${items.length} 场` : ''}。`
+        message: `共 ${matched.length} 场匹配，展示最近 ${items.length} 场。`
       };
     }
 
-    // WIN_RATE
-    if (spec.operation === 'win_rate') {
-      const clears = matched.filter(j => j.clear === true).length;
+    if (spec.operation === 'win_rate' || spec.operation === 'count') {
+      const kingBattle = Boolean(spec.filters.king);
+      const counting = spec.operation === 'count';
+      const clears = matched.filter(j => (kingBattle ? j.king?.clear : j.clear) === true).length;
       const fails = matched.length - clears;
       const rate = (clears / matched.length) * 100;
-      const waveVals = matched.map(passedWavesOf).filter(v => v !== null);
-      const avgWaves = waveVals.length ? waveVals.reduce((a, b) => a + b, 0) / waveVals.length : 0;
+      const avgWaves = kingBattle ? null : matched.reduce((n, j) => n + passedWavesOf(j), 0) / matched.length;
       const recentJobs = newestMatched.slice(0, 5);
-      const displayValue = `${formatNumber(rate, 1)}%`;
+      const rateLabel = kingBattle ? '头目击倒率' : '通过率';
+      const displayValue = counting ? `${matched.length} 场` : `${formatNumber(rate, 1)}%`;
+      const message = kingBattle
+        ? `共 ${matched.length} 场头目战，击倒 ${clears} 场，未击倒 ${fails} 场。`
+        : `共 ${matched.length} 场有效对局，通过 ${clears} 场，未通过 ${fails} 场。`;
       return {
         ok: true,
         status: 'ok',
         kind: 'aggregate',
-        spec,
-        totalCandidateJobs,
-        excludedCount,
+        spec, totalCandidateJobs, excludedCount,
         matchedCount: matched.length,
         items: [],
         tieCount: 0,
         recentJobs,
         summary: {
-          operation: 'win_rate',
-          label: '通过率',
-          value: rate,
-          rate,
-          displayValue,
-          clears,
-          fails,
+          operation: spec.operation,
+          label: counting ? '对局数' : rateLabel,
+          value: counting ? matched.length : rate,
+          kingBattle, rate, displayValue, clears, fails,
           total: matched.length,
           sampleCount: matched.length,
-          unit: '%',
-          avgWaves,
-          avgWavesDisplay: `${formatNumber(avgWaves, 2)} 波`,
+          unit: counting ? '场' : '%',
+          avgWaves: counting ? null : avgWaves,
+          avgWavesDisplay: counting || kingBattle ? null : `${formatNumber(avgWaves, 2)} 波`,
           recentJobs
         },
-        tags,
-        message: `共 ${matched.length} 场有效对局，通过 ${clears} 场、未通过 ${fails} 场，通过率 ${displayValue}，场均通过 ${formatNumber(avgWaves, 2)} 波。`
-      };
-    }
-
-    // COUNT
-    if (spec.operation === 'count') {
-      const clears = matched.filter(j => j.clear === true).length;
-      const fails = matched.length - clears;
-      const rate = (clears / matched.length) * 100;
-      const recentJobs = newestMatched.slice(0, 5);
-      return {
-        ok: true,
-        status: 'ok',
-        kind: 'aggregate',
-        spec,
-        totalCandidateJobs,
-        excludedCount,
-        matchedCount: matched.length,
-        items: [],
-        tieCount: 0,
-        recentJobs,
-        summary: {
-          operation: 'count',
-          label: '对局数',
-          value: matched.length,
-          displayValue: `${matched.length} 场`,
-          clears,
-          fails,
-          total: matched.length,
-          sampleCount: matched.length,
-          unit: '场',
-          rate,
-          recentJobs
-        },
-        tags,
-        message: `共找到 ${matched.length} 场符合条件的有效对局（通过 ${clears} 场，未通过 ${fails} 场）。`
+        tags, message
       };
     }
 
@@ -1344,7 +1390,7 @@ window.SalmonSearchEngine = (() => {
           tieCount: items.length
         },
         tags,
-        message: `${mLabel}${isMax ? '最高' : '最低'}纪录为 ${topDisplay}${tied ? `（共 ${items.length} 场并列）` : ''}。`
+        message: `${mLabel}${isMax ? '最高' : '最低'}纪录为 ${topDisplay}。`
       };
     }
 
@@ -1414,7 +1460,7 @@ window.SalmonSearchEngine = (() => {
           tieCount
         },
         tags,
-        message: `按${mLabel}${isTop ? '从高到低' : '从低到高'}列出前 ${items.length} 场（共 ${scored.length} 场有效对局）${items.length > limit ? '，含边界并列场次' : ''}。`
+        message: `共 ${scored.length} 场有效对局，展示${isTop ? '最高' : '最低'}的 ${items.length} 场${items.length > limit ? '（含并列）' : ''}。`
       };
     }
 
@@ -1427,17 +1473,18 @@ window.SalmonSearchEngine = (() => {
       });
       const maxEntry = sortedDesc[0];
       const minEntry = sortedDesc[sortedDesc.length - 1];
-      const calcVals = scored.map(e => (isGrade ? e.job.gradePoint : e.value));
-      const sum = calcVals.reduce((acc, v) => acc + v, 0);
-      const avg = sum / calcVals.length;
+      // The rank offset orders results only. Points from different grades
+      // cannot be added or averaged on a shared scale.
+      const gradeGroups = isGrade ? groupGradeScores(scored) : [];
+      const mixed = gradeGroups.length > 1;
+      const sum = mixed ? null : isGrade ? gradeGroups[0].sum : scored.reduce((n, e) => n + e.value, 0);
+      const avg = mixed ? null : sum / scored.length;
       const recentJobs = scored.map(e => e.job).sort(compareJobsNewestFirst).slice(0, 5);
       const isSum = spec.operation === 'sum';
       const mainVal = isSum ? sum : avg;
-      const displayValue = isSum
-        ? formatValue(sum, spec.metric)
-        : (spec.metric.key === 'gradePoint'
-          ? `${formatNumber(avg, 1)} 分`
-          : formatValue(Number(avg.toFixed(2)), spec.metric));
+      const displayValue = mixed ? '按段位分别统计'
+        : isGrade ? `${gradeGroups[0].grade} ${formatNumber(mainVal, 1)}`
+        : formatValue(mainVal, spec.metric);
       const mLabel = metricFullLabel(spec.metric);
       return {
         ok: true,
@@ -1452,7 +1499,7 @@ window.SalmonSearchEngine = (() => {
         recentJobs,
         summary: {
           operation: spec.operation,
-          label: isSum ? `${mLabel}合计` : `场均${mLabel}`,
+          label: isSum ? `合计 · ${mLabel}` : `场均 · ${mLabel}`,
           metric: spec.metric,
           value: mainVal,
           displayValue,
@@ -1461,8 +1508,9 @@ window.SalmonSearchEngine = (() => {
           unit: spec.metric.unit || '',
           sum,
           avg,
-          min: isGrade ? minEntry.job.gradePoint : minEntry.value,
-          max: isGrade ? maxEntry.job.gradePoint : maxEntry.value,
+          gradeGroups,
+          min: mixed ? null : isGrade ? minEntry.job.gradePoint : minEntry.value,
+          max: mixed ? null : isGrade ? maxEntry.job.gradePoint : maxEntry.value,
           minDisplay: formatValue(minEntry.value, spec.metric, minEntry.job),
           maxDisplay: formatValue(maxEntry.value, spec.metric, maxEntry.job),
           bestJob: maxEntry.job,
@@ -1471,9 +1519,9 @@ window.SalmonSearchEngine = (() => {
           recentJobs
         },
         tags,
-        message: isSum
-          ? `共 ${scored.length} 场有效对局，${mLabel}合计 ${displayValue}，场均 ${formatValue(Number(avg.toFixed(1)), spec.metric)}。`
-          : `共 ${scored.length} 场有效对局，场均${mLabel} ${displayValue}（最高 ${formatValue(maxEntry.value, spec.metric, maxEntry.job)}）。`
+        message: mixed ? '跨段位分开统计，每个段位只计算本段内的分数。'
+          : isSum ? `共 ${scored.length} 场有效对局，${mLabel}合计 ${displayValue}。`
+          : `共 ${scored.length} 场有效对局，场均${mLabel} ${displayValue}。`
       };
     }
 
