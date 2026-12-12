@@ -124,15 +124,17 @@ window.SalmonSearchEngine = (() => {
     '倒地最少的是哪一场'
   ]);
 
+  // Match the score chart, including when the parser runs without the UI.
+  const { rankStep = 100, maxLegendScore = 999 } = window.SalmonGradeChart ?? {};
   const GRADE_TABLE = [
     { rank: 0, canonical: '新手', aliases: ['新手', '实习', '實習', 'apprentice', 'かけだし'] },
     { rank: 1, canonical: '半吊子', aliases: ['半吊子', 'part-timer', 'part timer', 'はんにんまえ'] },
     { rank: 2, canonical: '独当一面', aliases: ['独当一面', '獨當一面', 'go-getter', 'go getter', 'いちにんまえ'] },
     { rank: 3, canonical: '熟练', aliases: ['熟练', '熟練', 'overachiever', 'じゅくれん'] },
     { rank: 4, canonical: '达人', aliases: ['达人', '達人', 'profreshional', 'たつじん'] },
-    { rank: 5, canonical: '达人+1', aliases: ['达人+1', '達人+1', 'profreshional +1', 'profreshional+1', 'たつじん+1'] },
-    { rank: 6, canonical: '达人+2', aliases: ['达人+2', '達人+2', 'profreshional +2', 'profreshional+2', 'たつじん+2'] },
-    { rank: 7, canonical: '达人+3', aliases: ['达人+3', '達人+3', 'profreshional +3', 'profreshional+3', 'たつじん+3'] },
+    { rank: 5, canonical: '达人+1', aliases: ['达人+1', '達人+1', '达人1', '達人1', 'profreshional +1', 'profreshional+1', 'たつじん+1'] },
+    { rank: 6, canonical: '达人+2', aliases: ['达人+2', '達人+2', '达人2', '達人2', 'profreshional +2', 'profreshional+2', 'たつじん+2'] },
+    { rank: 7, canonical: '达人+3', aliases: ['达人+3', '達人+3', '达人3', '達人3', 'profreshional +3', 'profreshional+3', 'たつじん+3'] },
     { rank: 8, canonical: '传说', aliases: ['传说', '傳說', 'eggsecutive vp', 'evp', 'でんせつ'] }
   ];
 
@@ -844,7 +846,9 @@ window.SalmonSearchEngine = (() => {
         setMetric(isTeam ? 'team.eggs' : 'me.eggs');
       } else if (matchRegex(/(?:危险度|危度|\bdanger\b|\bhazard\b)/, m => `metric:hazard:${m[0]}`)) {
         setMetric('hazard');
-      } else if (matchRegex(/(?:段位分数|段位分|最高段位|最低段位|段位最高|段位最低|打工分数|结束分数|分数|最高分|最低分|grade\s*points?|grade\s*score)/, m => `metric:gradePoint:${m[0]}`)) {
+      } else if (matchRegex(/(?:段位分数|段位分|最高段位|最低段位|段位最高|段位最低|打工分数|结束分数|分数|最高分|最低分|階級分數|評価ポイント|(?:grade|rank)\s*points?|grade\s*score)/, m => `metric:gradePoint:${m[0]}`)) {
+        setMetric('gradePoint');
+      } else if (spec.operation === 'avg' && /(?:平均|场均)\s*分(?!钟)/.test(norm)) {
         setMetric('gradePoint');
       } else if (!spec.filters.grade && !hasStrictMatchCountCue && matchRegex(/(?:段位)/, m => `metric:gradePoint:${m[0]}`)) {
         setMetric('gradePoint');
@@ -1069,7 +1073,7 @@ window.SalmonSearchEngine = (() => {
     return null;
   }
 
-  function metricValue(job, metric) {
+  function metricValue(job, metric, operation) {
     if (!job || !metric || !metric.key) return null;
     const me = getMe(job);
     switch (metric.key) {
@@ -1096,6 +1100,8 @@ window.SalmonSearchEngine = (() => {
         const score = numOrNull(job.gradePoint);
         if (score === null || score < 0) return null;
         const rank = gradeRankOf(job);
+        if (operation === 'avg' && (rank === null || score > (rank === 8 ? maxLegendScore : rankStep))) return null;
+        // Keep rank precedence for sorting, even at the 100 / 0 boundary.
         if (rank !== null) return rank * 10000 + score;
         return score;
       }
@@ -1189,6 +1195,15 @@ window.SalmonSearchEngine = (() => {
     return [...groups.values()]
       .sort((a, b) => a.rank - b.rank)
       .map(g => ({...g, avg: g.sum / g.count}));
+  }
+
+  function averageGrade(groups, count) {
+    // Weight each job equally on the chart's continuous scale. Rank 8 keeps
+    // all points above 800, including scores well past the next 100 points.
+    const total = groups.reduce((n, g) => n + g.rank * rankStep * g.count + g.sum, 0);
+    const rank = Math.min(GRADE_TABLE.length - 1, Math.floor(total / (count * rankStep)));
+    const points = (total - rank * rankStep * count) / count;
+    return { grade: GRADE_TABLE[rank].canonical, points };
   }
 
   function executeQuery(rawSpec, data) {
@@ -1325,7 +1340,7 @@ window.SalmonSearchEngine = (() => {
     // Metric-based operations: max, min, top, bottom, sum, avg
     const scored = [];
     for (const job of matched) {
-      const value = metricValue(job, spec.metric);
+      const value = metricValue(job, spec.metric, spec.operation);
       if (value !== null) {
         scored.push({ job, value });
       }
@@ -1473,17 +1488,17 @@ window.SalmonSearchEngine = (() => {
       });
       const maxEntry = sortedDesc[0];
       const minEntry = sortedDesc[sortedDesc.length - 1];
-      // The rank offset orders results only. Points from different grades
-      // cannot be added or averaged on a shared scale.
       const gradeGroups = isGrade ? groupGradeScores(scored) : [];
       const mixed = gradeGroups.length > 1;
-      const sum = mixed ? null : isGrade ? gradeGroups[0].sum : scored.reduce((n, e) => n + e.value, 0);
-      const avg = mixed ? null : sum / scored.length;
-      const recentJobs = scored.map(e => e.job).sort(compareJobsNewestFirst).slice(0, 5);
       const isSum = spec.operation === 'sum';
+      const meanGrade = mixed && !isSum ? averageGrade(gradeGroups, scored.length) : null;
+      const sum = mixed ? null : isGrade ? gradeGroups[0].sum : scored.reduce((n, e) => n + e.value, 0);
+      const avg = mixed ? meanGrade?.points ?? null : sum / scored.length;
+      const recentJobs = scored.map(e => e.job).sort(compareJobsNewestFirst).slice(0, 5);
       const mainVal = isSum ? sum : avg;
-      const displayValue = mixed ? '按段位分别统计'
-        : isGrade ? `${gradeGroups[0].grade} ${formatNumber(mainVal, 1)}`
+      const grade = meanGrade?.grade ?? gradeGroups[0]?.grade;
+      const displayValue = mixed && isSum ? '按段位分别统计'
+        : isGrade ? `${grade} ${formatNumber(mainVal, 1)}`
         : formatValue(mainVal, spec.metric);
       const mLabel = metricFullLabel(spec.metric);
       return {
@@ -1508,6 +1523,7 @@ window.SalmonSearchEngine = (() => {
           unit: spec.metric.unit || '',
           sum,
           avg,
+          ...(isGrade && !isSum ? {avgGrade: grade} : {}),
           gradeGroups,
           min: mixed ? null : isGrade ? minEntry.job.gradePoint : minEntry.value,
           max: mixed ? null : isGrade ? maxEntry.job.gradePoint : maxEntry.value,
@@ -1519,7 +1535,8 @@ window.SalmonSearchEngine = (() => {
           recentJobs
         },
         tags,
-        message: mixed ? '跨段位分开统计，每个段位只计算本段内的分数。'
+        message: meanGrade ? '跨段位时，按「分数变化」曲线的刻度逐场取平均。'
+          : mixed ? '跨段位分开统计，每个段位只计算本段内的分数。'
           : isSum ? `共 ${scored.length} 场有效对局，${mLabel}合计 ${displayValue}。`
           : `共 ${scored.length} 场有效对局，场均${mLabel} ${displayValue}。`
       };

@@ -8,6 +8,7 @@ const seriesColors={eggs:'#d5ef68',kills:'#ff7957',deaths:'#a8b0b4'};
 let clearedKillsOnly=false;
 let overviewMode=window.SalmonPreferences.get().overviewMode;
 const app=document.querySelector('#app');
+const searchUsesCommand=/Mac|iPhone|iPad|iPod/i.test(window.navigator?.userAgentData?.platform||window.navigator?.platform||'');
 const esc=s=>String(s??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:1}):'—';
 const average=(xs,key)=>xs.reduce((s,j)=>s+(j.players[0][key]??0),0)/(xs.length||1);
@@ -28,7 +29,15 @@ function overview(){
   const avgW=js.reduce((n,j)=>n+SalmonStats.passedWaves(j),0)/(js.length||1),killSample=SalmonStats.killAverage(js,clearedKillsOnly);
   document.querySelector('#breadcrumbs').innerHTML='工作台 <span>/</span> 排班总览';
   document.title='SALMON REVIEW';
-  app.innerHTML=`<div class="page-heading"><div><div class="eyebrow">SHIFT REPORT</div><h1>本期打工复盘</h1><p class="subtext">${esc(DATA.player)} 的打工复盘</p></div><select id="shift-select" class="shift-select" aria-label="选择排班">${DATA.shifts.map(x=>`<option value="${x.id}" ${s.id===x.id?'selected':''}>${date(x.start)} — ${date(x.end)} · ${x.rule==='BIG_RUN'?'大型跑 · ':''}${esc(x.stage.name)}</option>`).join('')}</select></div>
+  app.innerHTML=`<div class="page-heading overview-heading">
+    <div class="overview-title"><div class="eyebrow">SHIFT REPORT</div><h1>本期打工复盘</h1><p class="subtext">${esc(DATA.player)} 的打工复盘</p></div>
+    <button id="overview-search" type="button" aria-label="搜索全部战绩" aria-haspopup="dialog" aria-controls="search-dialog" aria-keyshortcuts="${searchUsesCommand?'Meta+k':'Control+k'}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span class="search-label">搜索全部战绩</span><span class="search-label-short">搜索</span>
+      <kbd aria-hidden="true">${searchUsesCommand?'⌘K':'Ctrl+K'}</kbd>
+    </button>
+    <select id="shift-select" class="shift-select" aria-label="选择排班">${DATA.shifts.map(x=>`<option value="${x.id}" ${s.id===x.id?'selected':''}>${date(x.start)} — ${date(x.end)} · ${x.rule==='BIG_RUN'?'大型跑 · ':''}${esc(x.stage.name)}</option>`).join('')}</select>
+  </div>
   <section class="shift-banner"><div class="shift-copy"><div class="shift-label">${s.id===DATA.shifts[0].id?'最新排班':'历史排班'} / ${s.rule==='BIG_RUN'?'大型跑':'REGULAR'} <span class="pill ${!s.complete?'warn':''}">本期已保存 ${s.saved??s.loaded} / ${s.total} 场</span>${s.interrupted?`<span class="shift-record-note">另有 ${s.interrupted} 条中断记录 · 不计入统计</span>`:""}${s.excluded?`<span class="shift-record-note">${s.excluded} 场结算不完整 · 未计入统计</span>`:""}</div><div class="shift-title"><h2>${esc(s.stage.name)}</h2></div><div class="shift-meta"><span>${date(s.start,true)} — ${date(s.end,true)}</span><span>危险度 ${fmt(Math.min(...js.map(j=>j.hazard)))}–${fmt(Math.max(...js.map(j=>j.hazard)))}%</span></div><div class="shift-weapons" role="group" aria-label="本期配发武器">${s.weapons.map(weapon).join('')}</div></div>${image(s.stage,'shift-art',280)}</section>
   <section class="stat-grid">${stat('本期通过率',fmt(rate),'%',`${clears} 场通过 / ${js.length} 场已记录<br><span class="average-waves" title="常规波次：第 1/2/3 波失败分别通过 0/1/2 波，通过为 3 波；不含 EX-WAVE">平均通过 <strong>${fmt(avgW)}</strong> / 3 波</span>`,'','↗')}${stat('场均搬蛋（个人）',fmt(avgE),'颗',`本期合计 ${fmt(js.reduce((n,j)=>n+j.players[0].eggs,0))} 颗`,'lime','●')}${stat('场均击杀（个人）',fmt(killSample.value),'只',`<div class="kill-scope" role="group" aria-label="场均击杀统计范围"><button data-kill-scope="all" aria-pressed="${!clearedKillsOnly}">全部场次</button><button data-kill-scope="cleared" aria-pressed="${clearedKillsOnly}">仅成功场次</button></div><span class="kill-sample">${killSample.count?'巨大鲑鱼 · '+killSample.count+' 场'+(clearedKillsOnly?'通过':'已记录'):'暂无成功场次'}</span><button type="button" id="open-kill-details" class="kill-details-link" aria-haspopup="dialog" aria-controls="kill-details-dialog">击杀详情</button>`,'orange kill-stat','×')}${stat('场均被救援',fmt(avgD),'次',`个人救援合计 ${js.reduce((n,j)=>n+j.players[0].rescues,0)} 次`,'','✚')}</section>
   ${window.SalmonRecords.render(timeline)}
@@ -38,6 +47,7 @@ function overview(){
   </section>
   <section><div class="section-heading"><h2>本期场次</h2><span class="count-badge">${timeline.length}</span><span class="subtext">团队数值 <span class="personal">（个人数值）</span> · 最新在前</span></div><div class="panel table-scroll"><table><thead><tr><th>场次 / 结束分数</th><th>结果</th><th>危险度</th><th>搬蛋 <span class="muted">（个人）</span></th><th>击杀 <span class="muted">（个人）</span></th><th>团队红蛋</th><th title="个人被救援次数，不包含未获救的倒地">被救援次数</th><th></th></tr></thead><tbody>${[...timeline].reverse().map(j=>j.interrupted?{...j,...j.recordedPerformance}:j).map(j=>`<tr class="match-row" data-job="${j.id}" tabindex="0" role="link" aria-label="查看第 ${j.index} 场详情"><td><span class="match-index">#${String(j.index).padStart(2,'0')}</span><span class="match-grade ${j.clear?'grade-cleared':''}" title="${date(j.time,true)} · 结束时的段位分数">${esc(j.grade)} ${fmt(j.gradePoint)}</span></td><td>${pill(j)}</td><td>${fmt(j.hazard)}%</td><td>${j.eggs}<span class="personal">（${j.players[0].eggs}）</span></td><td>${j.kills}<span class="personal kill-personal">（${j.players[0].kills}）</span></td><td>${fmt(j.power)}</td><td>${j.players[0].deaths}</td><td class="row-arrow">↗</td></tr>`).join('')}</tbody></table><div class="table-foot">掉线局按原始记录展示数值，不计入场均表现和通过率。被救援次数来自 NSO 个人结算，不等同完整倒地次数。击杀指巨大鲑鱼，团队击杀为敌人明细中的团队击倒合计。<br>搬蛋团队数来自各波交蛋合计，个人数来自个人结算；两者可能存在原始数据差异。</div></div>${!s.complete||s.excluded?`<div class="coverage">本期已保存 ${s.saved??s.loaded} / ${s.total} 场；其中 ${s.loaded} 场参与统计。队友识别按已确认连续的片段计算，不跨缺口；第 x 场为包含掉线局的本地记录顺序。</div>`:''}</section>`;
   document.querySelector('#open-kill-details').onclick=()=>window.SalmonKillDetails.open(timeline,s);
+  document.querySelector('#overview-search').onclick=()=>window.SalmonSearch.open();
   document.querySelector('#shift-select').onchange=e=>{shiftId=e.target.value;overview()};
   document.querySelectorAll('[data-series]').forEach(b=>b.onclick=()=>{const k=b.dataset.series;if(series[k]&&Object.values(series).filter(Boolean).length===1)return;series[k]=!series[k];overview()});
   document.querySelectorAll('[data-kill-scope]').forEach(b=>b.onclick=()=>{clearedKillsOnly=b.dataset.killScope==='cleared';overview()});

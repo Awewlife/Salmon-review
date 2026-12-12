@@ -1,9 +1,10 @@
 // UI translations authored for Salmon Review. Game-name sources: docs/LOCALIZATION.md.
 window.SalmonLocaleCatalog={
   "messages": {
-    "智能搜索": ["智慧搜尋", "Smart Search", "スマート検索"],
-    "本地离线解析 · 跨全历史与当前排班查询战绩": ["離線搜尋 · 查詢全部歷史或目前排班", "Search all saved jobs or the current shift offline", "全履歴または現在のシフトをオフラインで検索"],
-    "关闭智能搜索": ["關閉智慧搜尋", "Close Smart Search", "スマート検索を閉じる"],
+    "搜索全部战绩": ["搜尋全部戰績", "Search all jobs", "全バイトを検索"],
+    "搜索战绩": ["搜尋戰績", "Search jobs", "バイト履歴を検索"],
+    "默认搜索全部战绩，输入「本期」可限定当前排班。": ["預設搜尋全部戰績，輸入「本期」可限定目前排班。", "Searches all saved jobs. Add “current shift” to limit results to the selected shift.", "すべてのバイトが対象です。「今シフト」を加えると選択中のシフトに絞れます。"],
+    "关闭战绩搜索": ["關閉戰績搜尋", "Close job search", "バイト検索を閉じる"],
     "输入搜索问题": ["輸入搜尋問題", "Enter a search query", "検索内容を入力"],
     "搜索": ["搜尋", "Search", "検索"],
     "试试问：我杀怪最多的是哪一场、杀垫肩飞鱼最多、漂浮落难船胜率…": ["試試問：哪一場擊殺最多、墊肩飛魚擊殺最多、漂浮落難船勝率…", "Try “Most kills” or “Marooner's Bay clear rate”…", "例「オオモノ討伐数が最多のバイト」「難破船ドン・ブラコのクリア率」…"],
@@ -25,7 +26,7 @@ window.SalmonLocaleCatalog={
     "头目战记录": ["頭目戰記錄", "King Salmonid records", "オカシラ戦の記録"],
     "大型跑通过率": ["大型跑通過率", "Big Run clear rate", "ビッグランのクリア率"],
     "新卷堡失败场次": ["新卷堡失敗場次", "Failed jobs at Sockeye Station", "アラマキ砦で失敗したバイト"],
-    "本期搬蛋最多、当前排班胜率": ["本期搬蛋最多、目前排班勝率", "Current shift most Golden Eggs, current shift clear rate", "今シフトの金イクラ最多、今シフトのクリア率"],
+    "本期平均分、本期搬蛋最多、当前排班胜率": ["本期平均分、本期搬蛋最多、目前排班勝率", "Current shift average rank points, current shift most Golden Eggs, current shift clear rate", "今シフトの平均評価ポイント、今シフトの金イクラ最多、今シフトのクリア率"],
     "我杀怪最多的是哪一场": ["我擊殺最多的是哪一場", "Most kills in a job", "オオモノ討伐数が最多のバイト"],
     "个人单场搬蛋纪录": ["個人單場搬蛋紀錄", "Most Golden Eggs in a job", "個人の金イクラ最多記録"],
     "杀{0}最多的一场": ["擊殺{0}最多的一場", "Most {0} kills in a job", "{0}討伐数が最多のバイト"],
@@ -119,6 +120,7 @@ window.SalmonLocaleCatalog={
     "共 {0} 场有效对局，展示最高的 {1} 场（含并列）。": ["共 {0} 場有效對局，顯示最高的 {1} 場（含並列）。", "Showing the top {1} of {0} valid jobs, including ties.", "集計対象{0}回のうち同率を含む上位{1}回を表示しています。"],
     "共 {0} 场有效对局，展示最低的 {1} 场（含并列）。": ["共 {0} 場有效對局，顯示最低的 {1} 場（含並列）。", "Showing the bottom {1} of {0} valid jobs, including ties.", "集計対象{0}回のうち同率を含む下位{1}回を表示しています。"],
     "按段位分别统计": ["依階級分開統計", "By rank", "評価別"],
+    "跨段位时，按「分数变化」曲线的刻度逐场取平均。": ["跨階級時，依「分數變化」曲線的刻度逐場取平均。", "Each job counts equally on the continuous scale used in the Rank points chart.", "評価が異なる場合は、評価ポイントのグラフと同じ目盛りでバイトごとの平均を算出します。"],
     "跨段位分开统计，每个段位只计算本段内的分数。": ["不同階級分開統計，各階級僅計入該階級的分數。", "Points are calculated separately for each rank.", "評価ごとにポイントを分けて集計しています。"],
     "共 {0} 场有效对局，{1}合计 {2}。": ["共 {0} 場有效對局，{1}合計 {2}。", "{1} total across {0} jobs · {2}", "対象{0}回の{1}の合計は{2}です。"],
     "共 {0} 场有效对局，场均{1} {2}。": ["共 {0} 場有效對局，場均{1} {2}。", "Average {1} across {0} jobs · {2}", "対象{0}回の{1}の平均は{2}です。"],

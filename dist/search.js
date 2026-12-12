@@ -111,7 +111,7 @@ window.SalmonSearch = (() => {
       + `<li><strong>地图胜率</strong> <span>漂浮落难船胜率、新卷堡失败场次</span></li>`
       + `<li><strong>武器 / 队友</strong> <span>用滚筒的场次、和指定队友一起打的胜率</span></li>`
       + `<li><strong>特殊波次</strong> <span>烤架鱼、满潮狂潮、头目战记录</span></li>`
-      + `<li><strong>当前排班</strong> <span>本期搬蛋最多、当前排班胜率</span></li>`
+      + `<li><strong>当前排班</strong> <span>本期平均分、本期搬蛋最多、当前排班胜率</span></li>`
       + `</ul>`
       + `</div>`;
   }
@@ -294,8 +294,8 @@ window.SalmonSearch = (() => {
     const chipsHtml = renderChipsMarkup(getQuickQueries());
     if (!dialog.querySelector('#search-form')) {
       dialog.innerHTML = `<header class="search-header">`
-        + `<div><h2 id="search-title">智能搜索</h2><p class="subtext">本地离线解析 · 跨全历史与当前排班查询战绩</p></div>`
-        + `<button type="button" class="close-chat" data-search-close aria-label="关闭智能搜索">×</button>`
+        + `<div><h2 id="search-title">搜索战绩</h2><p class="subtext">默认搜索全部战绩，输入「本期」可限定当前排班。</p></div>`
+        + `<button type="button" class="close-chat" data-search-close aria-label="关闭战绩搜索">×</button>`
         + `</header>`
         + `<div class="search-body">`
         + `<form id="search-form" class="search-form" role="search">`
@@ -442,19 +442,6 @@ window.SalmonSearch = (() => {
     }
   }
 
-  function bindGlobalTriggers() {
-    const navBtn = document.querySelector('#nav-search');
-    if (navBtn && !navBtn.__salmonSearchBound) {
-      navBtn.__salmonSearchBound = true;
-      const platform = window.navigator?.userAgentData?.platform || window.navigator?.platform || '';
-      const apple = /Mac|iPhone|iPad|iPod/i.test(platform);
-      const badge = navBtn.querySelector?.('.nav-tag');
-      if (badge) badge.textContent = apple ? '⌘K' : 'Ctrl+K';
-      navBtn.setAttribute?.('aria-keyshortcuts', apple ? 'Meta+k' : 'Control+k');
-      navBtn.addEventListener('click', () => open());
-    }
-  }
-
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing || anotherDialogOpen()) return;
     const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
@@ -490,12 +477,6 @@ window.SalmonSearch = (() => {
     const dialog = getDialog();
     if (isDialogOpen(dialog)) close();
   });
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bindGlobalTriggers);
-  } else {
-    bindGlobalTriggers();
-  }
 
   return { open, close, run, refresh, renderResult };
 })();

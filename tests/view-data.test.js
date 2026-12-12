@@ -47,16 +47,42 @@ test('startup without a cached snapshot distinguishes loading from an empty arch
 });
 
 
-test('Big Run is identified in the shift picker, overview and detail even without EX-WAVE special data',()=>{
+function overviewContext(platform){
   const c=cache({getItem:()=>null,setItem(){}}),elements=new Map();
   c.document={querySelector(selector){
     if(!elements.has(selector))elements.set(selector,{innerHTML:'',classList:{toggle(){}},querySelectorAll:()=>[]});
     return elements.get(selector);
   },querySelectorAll:()=>[]};
-  Object.assign(c.window,{addEventListener(){},scrollTo(){},SalmonRecords:{render:()=>''}});
+  Object.assign(c.window,{navigator:{platform},addEventListener(){},scrollTo(){},SalmonRecords:{render:()=>''}});
   c.location={hash:''};c.SalmonRadarView={mount(){}};
   vm.runInContext(source('metrics.js'),c);c.SalmonStats=c.window.SalmonStats;
   vm.runInContext(source('app.js'),c);vm.runInContext("overviewMode='radar'",c);
+  return {c,elements};
+}
+
+test('overview search stays beside the shift picker after a shift change and uses the platform shortcut',()=>{
+  for(const [platform,shortcut,keys] of [['Win32','Ctrl+K','Control+k'],['MacIntel','⌘K','Meta+k']]){
+    const {c,elements}=overviewContext(platform);
+    const {record:{result:raw}}=fixture();
+    const shifts=['first','second'].map(id=>({id,rule:'REGULAR',stage:raw.coopStage,weapons:[],start:raw.playedTime,end:'2026-09-21T00:00:00Z',loaded:1,total:1,complete:true}));
+    const jobs=shifts.map(s=>({...normalize(raw,s,()=>''),id:'job-'+s.id,index:1}));
+    const opened=[];
+    c.window.SalmonSearch={open:()=>opened.push(c.window.currentShiftId()),refresh(){}};
+    c.window.replaceData({...snapshot,jobs,shifts});
+    const html=elements.get('#app').innerHTML;
+    assert.match(html,/本期打工复盘[\s\S]*id="overview-search"[\s\S]*搜索全部战绩[\s\S]*id="shift-select"/);
+    assert.ok(html.includes('aria-keyshortcuts="'+keys+'"'));
+    assert.ok(html.includes('>'+shortcut+'</kbd>'));
+    elements.get('#overview-search').onclick();
+    elements.delete('#overview-search');
+    elements.get('#shift-select').onchange({target:{value:'second'}});
+    elements.get('#overview-search').onclick();
+    assert.deepEqual(opened,['first','second']);
+  }
+});
+
+test('Big Run is identified in the shift picker, overview and detail even without EX-WAVE special data',()=>{
+  const {c,elements}=overviewContext();
   const {record:{result:raw}}=fixture({rule:'BIG_RUN'});
   raw.waveResults.push({waveNumber:4,waterLevel:1,goldenPopCount:12});
   raw.bossResult={boss:{name:'头目联合'},hasDefeatBoss:true};
@@ -66,6 +92,7 @@ test('Big Run is identified in the shift picker, overview and detail even withou
   const app=elements.get('#app');
   assert.match(app.innerHTML,/大型跑 · 示例场地/);assert.match(app.innerHTML,/最新排班 \/ 大型跑/);
   c.location.hash='#'+job.id;vm.runInContext('route()',c);
+  assert.doesNotMatch(app.innerHTML,/id="overview-search"/);
   assert.match(app.innerHTML,/JOB REPORT \/ #01 · 大型跑/);
   assert.match(app.innerHTML,/EX-WAVE.*头目联合.*未知/);
 });

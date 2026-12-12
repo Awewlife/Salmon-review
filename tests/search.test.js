@@ -573,7 +573,7 @@ test('king battle rates use the EX result and distinguish the target of a defeat
   assert.equal(engine.parseQuery('未击倒横纲的场次', data).filters.kingClear, false);
 });
 
-test('only scores from a single grade are combined, and grade ranges include rank names', () => {
+test('cross-rank averages weight every job on the score chart scale while sums stay grouped', () => {
   const engine = createEngine();
   const data = {jobs: [
     makeJob({id:'low', gradeId:7, grade:'达人+3', gradePoint:99}),
@@ -582,8 +582,10 @@ test('only scores from a single grade are combined, and grade ranges include ran
   ]};
   for (const text of ['平均段位分数','段位分数合计']) {
     const {summary} = engine.search(text, data);
-    assert.equal(summary.value, null);
-    assert.equal(summary.avg, null);
+    const avg = text === '平均段位分数';
+    assert.equal(summary.value, avg ? 33 : null);
+    assert.equal(summary.avg, avg ? 33 : null);
+    assert.equal(summary.displayValue, avg ? '传说 33' : '按段位分别统计');
     assert.equal(summary.sum, null);
     assert.equal(summary.minDisplay, '达人+3 99');
     assert.equal(summary.maxDisplay, '传说 60');
@@ -594,6 +596,62 @@ test('only scores from a single grade are combined, and grade ranges include ran
   assert.equal(same.avg, 50);
   assert.equal(same.minDisplay, '传说 40');
   assert.equal(same.maxDisplay, '传说 60');
+});
+
+test('average grade matches the chart across promotion, demotion, skipped ranks and high EVP scores', () => {
+  const context = vm.createContext({window:{}});
+  vm.runInContext(distSource('grade-chart.js'), context);
+  for (const withGradeChart of [true, false]) {
+    const engine = createEngine({withGradeChart});
+    for (const [scores, grade, point] of [
+      [[[7,80],[8,60]], '传说', 20],
+      [[[8,20],[7,80]], '传说', 0],
+      [[[7,60],[8,10]], '达人+3', 85],
+      [[[7,99],[8,40]], '传说', 19.5],
+      [[[4,60],[8,40]], '达人+2', 50],
+      [[[0,0],[1,0]], '新手', 50],
+      [[[7,80],[8,999]], '传说', 489.5],
+      [[[8,999],[8,999]], '传说', 999]
+    ]) {
+      const jobs = scores.map(([gradeId, gradePoint], i) =>
+        makeJob({id:String(i), gradeId, grade:'本地化名称', gradePoint}));
+      const before = JSON.stringify(jobs);
+      const chart = context.window.SalmonGradeChart.model(jobs);
+      const mean = chart.points.reduce((s,p) => s + p.coordinate, 0) / jobs.length;
+      const result = engine.search('平均分', {jobs});
+      assert.equal(result.summary.avgGrade, grade);
+      assert.equal(result.summary.avg, point);
+      assert.equal(result.summary.value, point);
+      assert.equal(result.summary.displayValue, grade + ' ' + point);
+      assert.equal(result.summary.avg + (chart.mixed ? 100 * Math.min(8,Math.floor(mean / 100)) : 0), mean);
+      assert.doesNotMatch(result.message,/分开统计/);
+      assert.equal(JSON.stringify(jobs),before);
+    }
+  }
+});
+
+test('current shift average ignores gaps and invalid ranks, recognizes imported grade names', () => {
+  const data = {jobs:[
+    makeJob({id:'a',gradeId:null,grade:'たつじん＋３',gradePoint:80}),
+    makeJob({id:'b',gradeId:null,grade:'Eggsecutive VP',gradePoint:60}),
+    makeJob({id:'c',gradeId:null,grade:'未知',gradePoint:99}),
+    makeJob({id:'d',gradePoint:1000}),
+    makeJob({id:'e',gradeId:7,grade:'达人+3',gradePoint:101}),
+    makeJob({id:'f',gradePoint:null}),
+    makeJob({id:'g',gradePoint:900,interrupted:true}),
+    makeJob({id:'h',gradePoint:200,shift:'shift-2'})
+  ]};
+  const engine = createEngine();
+  for (const q of ['本期平均分','本期平均段位分数','当前排班场均分','Current shift average rank points','今シフトの平均評価ポイント']) {
+    const result = engine.search(q,data,'shift-1');
+    assert.equal(result.summary.displayValue,'传说 20');
+    assert.equal(result.summary.sampleCount,2);
+    assert.equal(result.summary.bestJob.id,'b');
+  }
+  assert.equal(engine.search('平均分',data).summary.displayValue,'传说 80');
+  assert.equal(engine.search('达人3平均分',data).summary.displayValue,'达人+3 80');
+  assert.equal(engine.search('本期平均分',data,'shift-2').summary.displayValue,'传说 200');
+  assert.equal(engine.search('平均分',{jobs:data.jobs.slice(2,7)}).status,'no_matches');
 });
 
 test('hazard comparisons preserve strictness, decimal endpoints and both sides of a range', () => {
@@ -682,7 +740,7 @@ test('real snapshot counts each exclusion once and uses the detail timeline for 
 
 
 test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps across shifts via location.hash', () => {
-  const listeners = { doc: new Map(), win: new Map(), dialog: new Map(), nav: new Map() };
+  const listeners = { doc: new Map(), win: new Map(), dialog: new Map() };
   const add = (map, type, fn) => { if (!map.has(type)) map.set(type, []); map.get(type).push(fn); };
   const emit = (map, type, event) => { for (const fn of map.get(type) ?? []) fn(event); };
 
@@ -712,12 +770,6 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
     }
   };
   let otherDialog = null;
-  const badge = {};
-  const navBtn = {
-    id: 'nav-search',
-    querySelector: selector => selector === '.nav-tag' ? badge : null,
-    addEventListener(type, fn) { add(listeners.nav, type, fn); }
-  };
 
   let currentHash = '';
   const locationObj = {
@@ -747,7 +799,6 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
     readyState: 'complete',
     querySelector(sel) {
       if (sel === '#search-dialog') return dialogEl;
-      if (sel === '#nav-search') return navBtn;
       if (sel === 'dialog[open]:not(#search-dialog)') return otherDialog;
       return null;
     },
@@ -765,7 +816,6 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   vm.runInContext(distSource('search.js'), ctx);
 
   // Open via Ctrl+K
-  assert.equal(badge.textContent, 'Ctrl+K');
   otherDialog = {open:true};
   emit(listeners.doc, 'keydown', { metaKey:true, key:'k', preventDefault() { assert.fail('do not steal the shortcut'); } });
   assert.equal(dialogEl.open, false);
@@ -809,8 +859,8 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   assert.equal(activeShift, 'shift-2');
   assert.equal(jumpedJob.id, 'job-4');
 
-  // Reopen via sidebar button and close via Escape
-  emit(listeners.nav, 'click', {});
+  // The keyboard shortcut is also available on the job detail route.
+  emit(listeners.doc, 'keydown', { metaKey:true, key:'k', preventDefault() {} });
   assert.equal(dialogEl.open, true);
   emit(listeners.doc, 'keydown', { key: 'Escape', preventDefault() {} });
   assert.equal(dialogEl.open, false);
@@ -837,20 +887,21 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
     makeJob({id:'b',gradeId:8,grade:'传说',gradePoint:40})
   ]};
   windowObj.SalmonSearch.run('平均段位分数');
+  assert.match(resultsEl.innerHTML, /class="search-summary-value">传说 19\.5</);
+  assert.doesNotMatch(resultsEl.innerHTML, /分开统计|按段位分别统计/);
   assert.match(resultsEl.innerHTML, /单场范围 达人\+3 99–传说 40/);
   assert.doesNotMatch(resultsEl.innerHTML, /69\.5|单场范围 99–40/);
   assert.match(resultsEl.innerHTML, /传说 · 40 分（1 场）/);
 });
 
 test('translated guidance, quick queries, filters and statistics use complete phrases and preserve the actual query', () => {
-  const badge = {}, input = {value:''}, results = {}, clicks = {}, events = {};
+  const input = {value:''}, results = {}, clicks = {}, events = {};
   const dialog = {
     open:false,
     querySelector(sel) { return sel === '#search-input' ? input : sel === '#search-results' ? results : null; },
     showModal() { this.open = true; },
     addEventListener(name, fn) { clicks[name] = fn; }
   };
-  const nav = {querySelector: () => badge, addEventListener() {}};
   const data = sampleData();
   const window = {
     navigator:{platform:'MacIntel'}, SALMON_DATA:data,
@@ -863,11 +914,10 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   }
   ctx.document = {
     readyState:'complete',documentElement:{dataset:{}},addEventListener(){},
-    querySelector: sel => sel === '#nav-search' ? nav : sel === '#search-dialog' ? dialog : null
+    querySelector: sel => sel === '#search-dialog' ? dialog : null
   };
   vm.runInContext(distSource('search.js'), ctx);
   window.SalmonI18n.set('en');
-  assert.equal(badge.textContent, '⌘K');
   const {SalmonSearch:ui, SalmonSearchEngine:engine, SalmonI18n:i18n} = window;
   const check = html => {
     const texts = [...html.matchAll(/>([^<>]+)<|(?:aria-label|placeholder|title)="([^"]+)"/g)];
@@ -878,6 +928,8 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     }
   };
   ui.open(); check(dialog.innerHTML);
+  assert.equal(i18n.t('搜索全部战绩','en'), 'Search all jobs');
+  assert.equal(i18n.t('搜索全部战绩','ja'), '全バイトを検索');
   const queries = engine.quickQueries(data, 'shift-1');
   for (const raw of queries) {
     const expected = engine.parseQuery(raw, data, 'shift-1');
@@ -926,9 +978,9 @@ test('HTTP server serves search static assets, index.html wiring, and real impor
     assert.ok((await res.text()).length > 200);
   }
 
-  // 2. index.html includes sidebar button, search dialog, and script order
+  // 2. Only the dialog is global. The overview owns the search trigger.
   const html = await fetch(base + '/').then(r => r.text());
-  assert.ok(html.includes('id="nav-search"'));
+  assert.doesNotMatch(html, /id="nav-search"/);
   assert.ok(html.includes('id="search-dialog"'));
   const enginePos = html.indexOf('search-engine.js');
   const uiPos = html.indexOf('search.js');

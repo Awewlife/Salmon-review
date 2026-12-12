@@ -5,6 +5,7 @@ window.SalmonGradeChart=(()=>{
   const esc=value=>String(value??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // CoopGrade-0..8, in SplatNet order. The ID is independent of display language.
   const ranks=['新手','半吊子','独当一面','熟练','达人','达人+1','达人+2','达人+3','传说'];
+  const rankStep=100,maxLegendScore=999;
   const rankNames=[ranks,['新手','半吊子','獨當一面','熟練','達人','達人+1','達人+2','達人+3','傳說'],['Apprentice','Part-Timer','Go-Getter','Overachiever','Profreshional','Profreshional +1','Profreshional +2','Profreshional +3','Eggsecutive VP'],['かけだし','はんにんまえ','いちにんまえ','じゅくれん','たつじん','たつじん+1','たつじん+2','たつじん+3','でんせつ']];
   const normalizeName=name=>String(name??'').normalize('NFKC').replace(/\s/g,'');
   function rankOf(job){
@@ -31,21 +32,22 @@ window.SalmonGradeChart=(()=>{
     const valid=points.filter(p=>p.coordinate!==null);
     if(!valid.length)return rawScale([]);
     const first=Math.min(...valid.map(p=>p.rank)),last=Math.max(...valid.map(p=>p.rank));
-    const lower=first*100,max=Math.max(...valid.map(p=>p.coordinate));
-    const upper=last===8?800+Math.min(999,Math.ceil((max-800+10)/100)*100):(last+1)*100;
+    const lower=first*rankStep,max=Math.max(...valid.map(p=>p.coordinate));
+    const legendBase=8*rankStep;
+    const upper=last===8?legendBase+Math.min(maxLegendScore,Math.ceil((max-legendBase+10)/100)*100):(last+1)*rankStep;
     const ticks=[],tickLabels=[],bands=[];
     for(let rank=first;rank<=last;rank++){
-      const start=rank*100,end=rank===last?upper:start+100;
+      const start=rank*rankStep,end=rank===last?upper:start+rankStep;
       bands.push({lower:start,upper:end,rank});
       ticks.push(start);tickLabels.push(`${ranks[rank]} 0`);
     }
     if(last===8){
-      const step=upper-800>600?200:100;
-      for(let value=800+step;value<upper;value+=step){
-        if(upper-value>=step*.45){ticks.push(value);tickLabels.push(`传说 ${value-800}`)}
+      const step=upper-legendBase>600?200:100;
+      for(let value=legendBase+step;value<upper;value+=step){
+        if(upper-value>=step*.45){ticks.push(value);tickLabels.push(`传说 ${value-legendBase}`)}
       }
     }
-    ticks.push(upper);tickLabels.push(last===8?`传说 ${upper-800}`:`${ranks[last+1]} 0`);
+    ticks.push(upper);tickLabels.push(last===8?`传说 ${upper-legendBase}`:`${ranks[last+1]} 0`);
     return {lower,upper,ticks,tickLabels,bands,rangeLabel:`${tickLabels[0]} — ${tickLabels.at(-1)}`};
   }
   function model(jobs){
@@ -54,8 +56,8 @@ window.SalmonGradeChart=(()=>{
     const mixed=knownRanks.size>1;
     const unrecognizedSingleRank=knownRanks.size===0&&new Set(scored.map(p=>p.job.grade)).size===1;
     for(const point of points){
-      const usable=point.value!==null&&(point.rank!==null?point.value<=(point.rank===8?999:100):unrecognizedSingleRank);
-      point.coordinate=usable?(mixed?point.rank*100+point.value:point.value):null;
+      const usable=point.value!==null&&(point.rank!==null?point.value<=(point.rank===8?maxLegendScore:rankStep):unrecognizedSingleRank);
+      point.coordinate=usable?(mixed?point.rank*rankStep+point.value:point.value):null;
     }
     const scale=mixed?rankScale(points):rawScale(points.filter(p=>p.coordinate!==null).map(p=>p.value));
     const segments=[];let current=[];
@@ -131,5 +133,5 @@ window.SalmonGradeChart=(()=>{
     }else if(previous)comparison='前一场记录不连续或缺少分数';
     return `<strong>${job.interrupted?'对局中断':'第 '+esc(job.index)+' 场 · '+(job.clear?'通过':'未通过')}</strong><br>结束分数：<b>${esc(job.grade)} ${job.gradePoint??'未提供'}</b>${comparison?`<br>${comparison}`:''}${job.interrupted?'<br>本场无有效波次结算，不计入表现统计。':''}<br><small>点击查看该场详情</small>`;
   }
-  return {model,render,tooltip,plotInsets,rankOf};
+  return {model,render,tooltip,plotInsets,rankOf,rankStep,maxLegendScore};
 })();
