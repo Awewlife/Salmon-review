@@ -112,7 +112,7 @@ window.SalmonSearch = (() => {
       + `<li><strong>武器 / 队友</strong> <span>用滚筒的场次、和指定队友一起打的胜率</span></li>`
       + `<li><strong>队友对比</strong> <span>输入 @ 选择队友，试试「@昵称的场均搬蛋」或「我和@昵称谁救人更多」。</span></li>`
       + `<li><strong>特殊波次</strong> <span>烤架鱼、满潮狂潮、头目战记录</span></li>`
-      + `<li><strong>当前排班</strong> <span>本期平均分、本期搬蛋最多、当前排班胜率</span></li>`
+      + `<li><strong>时间范围</strong> <span>今晚胜率、上一期平均分、这一期的记录</span></li>`
       + `</ul>`
       + `</div>`;
   }
@@ -242,7 +242,8 @@ window.SalmonSearch = (() => {
   function renderTeammates(result) {
     const choosing = result.status === 'ambiguous_teammate';
     const rows = choosing ? result.spec.choices.map(player => ({player, count:player.count})) : result.items;
-    const action = result.spec.scope === 'current_shift' ? '对比本期表现' : '对比全部同场表现';
+    const action = result.spec.period || result.spec.scope === 'previous_shift' ? '对比该时段表现'
+      : result.spec.scope === 'current_shift' ? '对比本期表现' : '对比全部同场表现';
     return `<div class="search-result-list">${rows.map(({player, rank, count, rate}, i) =>
       `<button type="button" class="search-person" data-search-person="${i}">`
       + (rank ? `<strong>#${rank}</strong>` : '')
@@ -277,7 +278,9 @@ window.SalmonSearch = (() => {
     if (result.status === 'ambiguous_teammate' && result.spec.choices) {
       return tagsHtml + renderHeadline(result) + renderTeammates(result);
     }
-    if (result.spec?.problem) return tagsHtml + renderHeadline(result);
+    if (result.spec?.problem || result.spec?.scopeConflict || result.status === 'no_previous_shift') {
+      return tagsHtml + renderHeadline(result);
+    }
     const isEmpty = !result.ok || result.kind === 'empty'
       || result.status === 'no_data'
       || result.status === 'no_matches'
@@ -502,7 +505,7 @@ window.SalmonSearch = (() => {
     const chipsHtml = renderChipsMarkup(getQuickQueries());
     if (!dialog.querySelector('#search-form')) {
       dialog.innerHTML = `<header class="search-header">`
-        + `<div><h2 id="search-title">搜索战绩</h2><p class="subtext">默认搜索全部战绩，输入「本期」可限定当前排班。</p></div>`
+        + `<h2 id="search-title">搜索战绩</h2>`
         + `<button type="button" class="close-chat" data-search-close aria-label="关闭战绩搜索">×</button>`
         + `</header>`
         + `<div class="search-body">`
@@ -513,6 +516,11 @@ window.SalmonSearch = (() => {
         + `<div id="search-options" role="listbox" aria-label="名称补全"></div>`
         + `<div class="search-option-help"><span>↑ ↓ 选择</span><span>Tab / Enter 补全</span><span>Esc 收起</span></div></div>`
         + `</form>`
+        + `<div class="search-scope"><span id="search-scope-label">范围</span>`
+        + `<div class="search-scope-switch" role="radiogroup" aria-labelledby="search-scope-label" aria-describedby="search-scope-note">`
+        + `<label><input type="radio" name="search-scope" value="all" checked><span>全部</span></label>`
+        + `<label><input type="radio" name="search-scope" value="current_shift"><span>当期</span></label></div>`
+        + `<span id="search-scope-note">输入「今晚」「上一期」等范围时，以问题为准。</span></div>`
         + `<div class="search-chips" role="group" aria-label="快捷示例问题">${chipsHtml}</div>`
         + `<div id="search-results" aria-live="polite">${renderInitialGuide()}</div>`
         + `</div>`;
@@ -524,6 +532,10 @@ window.SalmonSearch = (() => {
     if (wiredDialog !== dialog) {
       wiredDialog = dialog;
       completion = bindCompletion(dialog);
+
+      dialog.addEventListener('change', e => {
+        if (e.target?.name === 'search-scope') run(dialog.querySelector('#search-input').textContent);
+      });
 
       dialog.addEventListener('submit', e => {
         const form = findClosest(e.target, '#search-form', 'id');
@@ -558,7 +570,7 @@ window.SalmonSearch = (() => {
           const player = spec.choices?.[index] ?? items[index]?.player;
           if (!player) return;
           const input = dialog.querySelector('#search-input');
-          const {before, after} = spec.resolve ?? {before:spec.scope === 'current_shift' ? '本期我和' : '我和', after:'对比'};
+          const {before, after} = spec.resolve ?? {before:spec.scopeText + '我和', after:'对比'};
           const token = nameToken({type:'teammate',player,insertText:'@' + player.name + '#' + player.tag});
           input.replaceChildren(before, token, after);
           run(input.textContent);
@@ -606,7 +618,8 @@ window.SalmonSearch = (() => {
       const query = input?.querySelector?.('[data-player-key]')
         ? Array.from(input.childNodes, node => node.dataset?.playerKey ? '@#' + node.dataset.playerKey + ' ' : node.textContent).join('')
         : text;
-      result = engine.search(chipSelection?.query ?? query, window.SALMON_DATA, getCurrentShiftId());
+      const defaultScope = dialog?.querySelector('input[name="search-scope"]:checked')?.value ?? 'all';
+      result = engine.search(chipSelection?.query ?? query, window.SALMON_DATA, getCurrentShiftId(), {defaultScope});
       if (result.kind === 'teammates' || result.spec.choices) playerResult = result;
     } else {
       result = {

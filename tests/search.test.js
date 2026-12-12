@@ -952,6 +952,95 @@ test('Big Run is a mode, and event and tide filters must match the same wave', (
 });
 
 
+test('search scopes follow the selected overview shift and a written range overrides the switch', () => {
+  const e=createEngine(), d=sampleData();
+  d.shifts.push({id:'shift-3'});
+  d.jobs.push(makeJob({id:'old',shift:'shift-3',eggs:73}));
+  for(const q of ['这一期','这个排班的记录','当期胜率','本期平均分','這一期的記錄','今シフトの記録','current shift records']) {
+    const r=e.search(q,d,'shift-2');
+    assert.equal(r.spec.scope,'current_shift',q);
+    assert.equal(r.spec.shiftId,'shift-2');
+    assert.equal(r.matchedCount,2,q);
+  }
+  const options={defaultScope:'current_shift'};
+  assert.equal(e.search('胜率',d,'shift-2',options).matchedCount,2);
+  assert.equal(e.search('全部胜率',d,'shift-2',options).matchedCount,6);
+  assert.equal(e.search('上一期胜率',d).matchedCount,2);
+  for(const q of ['上一期','上期胜率','前一期的记录','上个排班平均分','previous shift records','前のシフトの記録']) {
+    const r=e.search(q,d,'shift-2',options);
+    assert.equal(r.spec.scope,'previous_shift',q);
+    assert.equal(r.spec.shiftId,'shift-3');
+    assert.equal(r.matchedCount,1,q);
+    assert.ok(r.tags.includes('范围：上一期'));
+  }
+  for(const id of ['shift-3','deleted']) {
+    const r=e.search('上一期胜率',d,id);
+    assert.equal(r.status,'no_previous_shift');
+    assert.equal(r.matchedCount,0);
+    assert.equal(r.summary,null);
+  }
+  assert.equal(e.search('上一期和这一期胜率',d).status,'scope_conflict');
+  assert.equal(e.search('今天和昨天胜率',d).status,'scope_conflict');
+  assert.equal(e.search('没写任何条件',d,'shift-2',options).status,'unrecognized');
+});
+
+test('evening and calendar windows use UTC+8, keep original numbering and count only in-window exclusions', () => {
+  const e=createEngine();
+  const options={now:Date.parse('2026-12-12T13:45:00Z'),defaultScope:'current_shift'};
+  const times=[
+    '2026-12-06T15:59:59Z','2026-12-06T16:00:00Z','2026-12-10T15:59:59Z',
+    '2026-12-11T10:00:00Z','2026-12-11T15:59:59Z','2026-12-11T16:00:00Z',
+    '2026-12-12T09:59:59Z','2026-12-12T10:00:00Z','2026-12-12T23:59:59+08:00',
+    '2026-12-12T16:00:00Z'
+  ];
+  const jobs=times.map((time,i)=>makeJob({time,id:String(i),shift:i<8?'old':'current',clear:i!==8}));
+  const d={jobs, shifts:[
+    {id:'current',start:'2026-12-12T14:00:00Z',end:'2026-12-14T00:00:00Z',interrupted:6,excluded:3},
+    {id:'old',start:'2026-12-11T00:00:00Z',end:'2026-12-12T14:00:00Z',interrupted:4}
+  ],chartJobs:[
+    {...jobs[8],index:12},{id:'out',shift:'current',interrupted:true,time:times[9]},
+    {id:'in',shift:'current',interrupted:true,time:times[8]}
+  ],excluded:[{id:'in',time:times[8]},{id:'bad',time:times[7]},{id:'outside',time:times[6]}]};
+  const search=q=>e.search(q,d,'current',options);
+  for(const q of ['今晚','今天晚上的记录','今晚的战绩','Tonight','今夜の記録']) {
+    const r=search(q);
+    assert.equal(r.spec.scope,'time_range',q);
+    assert.deepEqual(ids(r),['8','7'],q);
+    assert.equal(r.items[0].job.index,12);
+    assert.equal(r.excludedCount,2);
+    assert.equal(r.totalCandidateJobs,4);
+    assert.ok(r.tags.includes('2026-12-12 18:00–24:00 · UTC+8'));
+  }
+  assert.equal(search('今晚胜率').summary.value,50);
+  assert.deepEqual(ids(search('本期今晚')),['8']);
+  assert.equal(search('上一期今晚胜率').summary.value,100);
+  assert.equal(search('上一期今晚胜率').excludedCount,1);
+  assert.deepEqual(ids(search('昨天晚上')),['4','3']);
+  assert.deepEqual(ids(search('今天')),['8','7','6','5']);
+  assert.deepEqual(ids(search('昨天')),['4','3']);
+  assert.deepEqual(ids(search('前天')),['2']);
+  assert.deepEqual(ids(search('上周')),['0']);
+  assert.equal(search('本周胜率').matchedCount,9);
+  const nextDay={now:Date.parse('2026-12-12T16:00:00Z')};
+  assert.deepEqual(ids(e.search('昨晚',d,null,nextDay)),['8','7']);
+  assert.equal(e.search('今晚',d,null,nextDay).status,'no_matches');
+  assert.equal(e.search('今晚',d,null,nextDay).excludedCount,0);
+});
+
+test('time filters carry through teammate comparisons and never consume an explicit player name', () => {
+  const d=sharedArchive(),e=createEngine();
+  const r=e.search('上一期和我一起次数最多的队友是谁',d);
+  assert.equal(r.spec.scopeText,'上一期');
+  const next=e.search(r.spec.scopeText+'我和@#a 对比',d);
+  assert.equal(next.kind,'comparison');
+  assert.equal(next.summary.sampleCount,1);
+  assert.equal(e.search('@旧名字上一期的场均搬蛋',d).summary.value,10);
+  assert.equal(e.search('@小明#1001上一期的场均搬蛋',d).summary.value,10);
+  const data={jobs:[makeJob({teammate:{key:'a',name:'今晚',eggs:17}})]};
+  assert.equal(e.search('@今晚的场均搬蛋',data).summary.value,17);
+  assert.equal(e.parseQuery('今晚的场均搬蛋',data).scope,'time_range');
+});
+
 test('real snapshot counts each exclusion once and uses the detail timeline for every search card', async t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'salmon-search-scope-'));
   const app = await createApp({directory});
@@ -1114,6 +1203,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   const emit = (map, type, event) => { for (const fn of map.get(type) ?? []) fn(event); };
 
   const inputEl = { id: 'search-input', textContent: '', focused: false, focus() { this.focused = true; } };
+  const scopeToggle = {name:'search-scope',value:'all'};
   const resultsEl = { id: 'search-results', innerHTML: '' };
   const chipsEl = { className: 'search-chips', innerHTML: '' };
   const formEl = { id: 'search-form' };
@@ -1133,6 +1223,7 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
     querySelector(sel) {
       if (sel === '#search-form') return this._html ? formEl : null;
       if (sel === '#search-input') return inputEl;
+      if (sel === 'input[name="search-scope"]:checked') return scopeToggle;
       if (sel === '#search-results') return resultsEl;
       if (sel === '.search-chips') return chipsEl;
       return null;
@@ -1196,6 +1287,19 @@ test('search UI opens via Ctrl/Cmd+K, closes on Esc, escapes XSS, and jumps acro
   assert.equal(prevented, true);
   assert.equal(dialogEl.open, true);
   assert.equal(inputEl.focused, true);
+  assert.match(dialogEl.innerHTML,/name="search-scope" value="all" checked/);
+  assert.match(dialogEl.innerHTML,/name="search-scope" value="current_shift"/);
+  windowObj.SalmonSearch.run('胜率');
+  assert.match(resultsEl.innerHTML,/统计 5 场/);
+  scopeToggle.value='current_shift';
+  emit(listeners.dialog,'change',{target:scopeToggle});
+  assert.equal(inputEl.textContent,'胜率');
+  assert.match(resultsEl.innerHTML,/统计 3 场/);
+  windowObj.SalmonSearch.run('上一期胜率');
+  scopeToggle.value='all';
+  emit(listeners.dialog,'change',{target:scopeToggle});
+  assert.match(resultsEl.innerHTML,/范围：上一期/);
+  assert.match(resultsEl.innerHTML,/统计 2 场/);
 
   // Run cross-shift query that returns shift-2 job-4 (with XSS stage name)
   const res = windowObj.SalmonSearch.run('救人最多的一场');
@@ -1315,7 +1419,8 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   }
   for (const query of [...queries,'本期记录','打横纲时击倒高塔鱼最多','平均段位分数','横纲胜率','烤架鱼',
     '用滚筒的场次','金鳞片合计','满潮狂潮胜率','危险度大于200胜率','搬蛋前1场','倒地倒数2场',
-    '平均团队红蛋','危险度高于500胜率','未知问题','我和阿明对比','@阿明平均搬蛋','@阿明','@小明的胜率']) {
+    '平均团队红蛋','危险度高于500胜率','未知问题','我和阿明对比','@阿明平均搬蛋','@阿明','@小明的胜率',
+    '今晚胜率','上一期平均分','这一期的记录','上周记录','本周记录','昨晚','上一期队友排行','今天和昨天胜率']) {
     ui.run(query); check(results.innerHTML);
   }
   const query = queries[4];

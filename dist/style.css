@@ -215,7 +215,21 @@
 #search-dialog::backdrop{background:#080b0dc9;backdrop-filter:blur(5px)}
 .search-header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:20px 24px 16px;border-bottom:1px solid var(--line);flex-shrink:0}
 .search-header h2{font-size:20px;font-weight:700}
-.search-header .subtext{font-size:12px;margin-top:5px;color:var(--muted)}
+.search-scope{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}
+#search-scope-label{white-space:nowrap}
+.search-scope-switch{display:inline-flex;flex-shrink:0;gap:3px;padding:3px;border:1px solid #41484e;border-radius:8px;background:#171b1e}
+.search-scope-switch label{position:relative;cursor:pointer}
+.search-scope-switch input{position:absolute;width:1px;height:1px;opacity:0}
+.search-scope-switch span{display:block;padding:6px 16px;border-radius:5px;line-height:1.25;white-space:nowrap}
+.search-scope-switch label:hover span{color:var(--text);background:#2e3438}
+.search-scope-switch input:checked+span{background:var(--lime);color:#192013;font-weight:650}
+.search-scope-switch input:focus-visible+span{outline:2px solid var(--text);outline-offset:2px}
+#search-scope-note{font-size:12px;line-height:1.5;margin-left:4px}
+@media(max-width:540px){
+  .search-scope{gap:6px;font-size:12px}
+  .search-scope-switch span{padding:8px 10px}
+  #search-scope-note{font-size:11px}
+}
 .search-body{display:flex;flex-direction:column;gap:14px;padding:18px 24px 22px;overflow:auto;min-height:0;flex:1 1 auto}
 .search-form{display:flex;gap:10px;align-items:center;position:relative}
 .search-completion{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:2;overflow:hidden;border:1px solid #525d61;border-radius:10px;background:var(--panel);box-shadow:0 12px 28px #0008}
@@ -256,7 +270,7 @@
 .search-comparison tbody tr:last-child>*{border-bottom:none}
 .search-peer-value{color:#e1c9ff;font-weight:650}
 @media(max-width:540px){
-  .search-body:has(.search-comparison,.search-person) .search-chips{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;scrollbar-width:thin;padding-bottom:3px}
+  .search-body:has(.search-tags) .search-chips{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0;scrollbar-width:thin;padding-bottom:3px}
   .search-chip{flex-shrink:0}
   .search-person{gap:9px;padding:12px}
   .search-person .search-identity{flex-basis:65%}
