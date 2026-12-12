@@ -440,16 +440,21 @@ window.SalmonSearchEngine = (() => {
     return `${player.name}#${player.tag}`;
   }
 
+  const MIN_TEAMMATE_JOBS = 3;
+
   function indexPlayers(players) {
-    const names = new Map(), prefixes = new Map();
+    const names = new Map(), initials = new Set(), prefixes = new Map();
     const ordered = [...players.values()].sort((a,b) => b.count - a.count || b.time - a.time || a.key.localeCompare(b.key));
     let maxName = 0;
     for (const player of ordered) {
       for (const alias of player.aliases) {
         const norm = normalize(alias);
+        // Full-name queries and ID disambiguation include infrequent players.
+        initials.add(norm[0]);
         if (!names.has(norm)) names.set(norm, new Set());
         names.get(norm).add(player);
         maxName = Math.max(maxName, norm.length);
+        if (player.count < MIN_TEAMMATE_JOBS) continue;
         // Bound memory for imported records. Every prefix keeps only the
         // visible shortlist, in frequency and recency order, including '@'.
         for (let i = 0; i <= Math.min(norm.length, 32); i++) {
@@ -483,7 +488,7 @@ window.SalmonSearchEngine = (() => {
       const short = p.key.slice(0,6);
       p.tag = prefix + (shortKeys.get(short) > 1 ? p.key : short);
     }
-    return {players, names, prefixes, maxName};
+    return {players, names, initials, prefixes, maxName};
   }
 
   function suggestPlayers(left, index) {
@@ -494,8 +499,11 @@ window.SalmonSearchEngine = (() => {
       const prefix = normalize(left.slice(start).trim());
       if (!explicit && (!prefix || prefix.startsWith('@'))) continue;
       const entries = [];
-      // An exact short name should never be displaced by popular longer names.
-      for (const player of index.names.get(prefix) ?? []) {
+      // Exact matches get priority only among eligible players. The full
+      // name index is already ordered by descending shared job count.
+      const exact = index.names.get(prefix);
+      for (const player of exact ?? []) {
+        if (player.count < MIN_TEAMMATE_JOBS) break;
         entries.push({player,alias:[...player.aliases].find(a => normalize(a) === prefix)});
         if (entries.length === 12) break;
       }
@@ -503,6 +511,8 @@ window.SalmonSearchEngine = (() => {
         if (entries.length === 12) break;
         if (!entries.some(entry => entry.player === row.player)) entries.push(row);
       }
+      // A fully typed @name may also be a weapon or Salmonid nickname.
+      if (explicit && exact && !entries.length) return [];
       if (!entries.length) continue;
       return entries.map(({player,alias}) => ({
         type:'teammate', canonical:player.name, player:playerInfo(player),
@@ -551,8 +561,11 @@ window.SalmonSearchEngine = (() => {
         if (me.special?.name && me.special.name !== '未知') specials.add(me.special.name);
       }
       if (Array.isArray(job.players)) {
+        const seen = new Set();
         for (const p of job.players) {
-          if (p && !p.me && p !== me) recordPlayer(players, p, job);
+          if (!p || p.me || p === me || seen.has(p.key)) continue;
+          seen.add(p.key);
+          recordPlayer(players, p, job);
         }
       }
     }
@@ -782,7 +795,7 @@ window.SalmonSearchEngine = (() => {
       const player = people.players.get(key);
       if (player) return {start, end:start+key.length+1, choices:[player]};
     }
-    if (!people.prefixes.has(token[0])) return null;
+    if (!people.initials.has(token[0])) return null;
     for (let n = Math.min(token.length, people.maxName); n >= (explicit ? 1 : 2); n--) {
       const name = token.slice(0,n), group = people.names.get(name);
       if (!group || (!explicit && TEAMMATE_STOPWORDS.has(name))) continue;

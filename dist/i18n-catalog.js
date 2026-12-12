@@ -16,7 +16,7 @@ window.SalmonLocaleCatalog={
     "输入 @ 选择队友，也可以输入地图、武器或怪物的俗称": ["輸入 @ 選擇隊友，也可以輸入地圖、武器或鮭魚的俗稱", "Type @ to pick a teammate, or enter a stage, weapon or Salmonid nickname", "@ で仲間を選択、またはステージ・ブキ・シャケの通称を入力"],
     "队友": ["隊友", "Teammate", "仲間"],
     "队友对比": ["隊友對比", "Compare teammates", "仲間と比較"],
-    "输入 @ 选择队友，试试「@昵称的场均搬蛋」或「我和@昵称谁救人更多」。": ["輸入 @ 選擇隊友，試試「@暱稱的場均搬蛋」或「我和@暱稱誰救人更多」。", "Type @ to select a teammate. Try “@name average eggs” or “compare @name rescues”.", "@ で仲間を選択。「@名前の平均金イクラ」や「@名前と比較」で検索できます。"],
+    "试试「我和@昵称谁救人更多」。@ 只补全累计同场至少 3 场的队友，其他人可输入完整昵称查询。": ["試試「我和@暱稱誰救人更多」。@ 只補全累計同場至少 3 場的隊友，其他人可輸入完整暱稱查詢。", "Try “compare @name rescues”. Type @ for teammates with at least 3 shared jobs. For others, enter their full nickname.", "「@名前と比較」で検索できます。@ の候補は一緒に3回以上遊んだ仲間です。それ以外の仲間は名前をすべて入力してください。"],
     "和我一起次数最多的队友是谁": ["與我一起次數最多的隊友是誰", "Most frequent teammate", "一番多く一緒に遊んだ仲間"],
     "统计对象为队友": ["統計對象為隊友", "Teammate stats", "仲間の成績"],
     "队友搬蛋": ["隊友搬蛋", "Teammate Golden Eggs", "仲間の金イクラ"],

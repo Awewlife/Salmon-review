@@ -613,6 +613,11 @@ function sharedArchive() {
 
 test('teammate completion reuses one archive pass and refreshes on same-size imports', () => {
   const e = createEngine(), data = sharedArchive();
+  // Two valid jobs across shifts plus an interruption. A third valid job
+  // makes both the latest nickname and the earlier alias eligible.
+  assert.equal(e.suggest('@',data).length,0);
+  assert.equal(e.suggest('@小明',data).length,0);
+  data.jobs.push({...data.jobs[0],id:'job-added',time:'2026-10-07T01:00:00Z'});
   let reads = 0;
   const jobs = new Proxy(data.jobs, {get(target,key){
     if (/^\d+$/.test(String(key))) reads++;
@@ -624,9 +629,9 @@ test('teammate completion reuses one archive pass and refreshes on same-size imp
   for (let i=0;i<20;i++) {
     const choices = e.suggest('我和@小',snapshot);
     assert.equal(choices[0].insertText,'@小明#1001');
-    assert.equal(choices[0].player.count,2);
+    assert.equal(choices[0].player.count,3);
     assert.equal(choices[0].start,2);
-    assert.equal(e.suggest('我和@小明',snapshot)[1].player.key,'b');
+    assert.deepEqual(Array.from(e.suggest('我和@小明',snapshot),o=>o.player.key),['a']);
     assert.equal(e.suggest('跟小',snapshot)[0].start,1);
     assert.equal(e.suggest('@旧名',snapshot)[0].insertText,'@小明#1001');
     assert.equal(e.suggest('@',snapshot)[0].type,'teammate');
@@ -637,6 +642,30 @@ test('teammate completion reuses one archive pass and refreshes on same-size imp
   assert.equal(e.suggest('@小明',replaced).length,0);
   assert.equal(e.suggest('@阿明',replaced)[0].player.count,jobs.length);
   assert.equal(e.search('@#a 的场均击杀',replaced).status,'unknown_teammate');
+});
+
+test('rare exact names never displace frequent prefix matches but remain searchable and ranked', () => {
+  const e=createEngine();
+  const jobs=['R','Raphael','R','Raphael','铁球','Raphael','R'].map((name,i)=>{
+    const key = name === 'Raphael' ? 'regular' : name === 'R' ? 'rare' : 'one';
+    const job=makeJob({id:String(i),shift:'shift-'+i,continuousWithPrevious:false,supported:i!==6,
+      teammate:{name,key,eggs:i}});
+    if (i===0) job.players[2]={...job.players[1]}; // a duplicate slot still counts once
+    return job;
+  });
+  const data={jobs};
+  for(const query of ['@R','我和@r','跟R','与R','队友R','对比R','＠Ｒ','本期我和@R']) {
+    const candidates=e.suggest(query,data);
+    assert.deepEqual(Array.from(candidates,c=>c.player.key),['regular'],query);
+    assert.equal(candidates[0].player.count,3);
+  }
+  assert.equal(e.suggest('@铁球',data).length,0);
+  assert.equal(e.suggest('击杀铁球',data)[0].type,'boss');
+  assert.equal(e.search('@铁球的场均搬蛋',data).summary.value,4);
+  assert.equal(e.search('和R一起打的胜率',data).matchedCount,2);
+  assert.equal(e.search('我和@R对比',data).matchedCount,2);
+  assert.equal(e.search('队友同场排行',data).items.find(row=>row.player.key==='rare').count,2);
+  assert.equal(e.search('本期@Raphael的场均搬蛋',data,'shift-1').matchedCount,1);
 });
 
 test('players are matched by ID across name changes and never merged by nickname or substring', () => {
@@ -722,8 +751,8 @@ test('most frequent teammates count each ID once per valid job, support filters 
 
 test('short, reserved and duplicate names keep distinct, round-trippable identity labels', () => {
   const e=createEngine();
-  const jobs=Array.from({length:18},(_,i)=>makeJob({id:String(i),
-    teammate:{name:i===17?'鱼':i===16?'本期':'鱼'+(i%2),key:'key-000'+i,appearance:{nameId:'5555'},eggs:i}}));
+  const jobs=Array.from({length:18},(_,i)=>[1,2,3].map(round=>makeJob({id:i+'-'+round,
+    teammate:{name:i===17?'鱼':i===16?'本期':'鱼'+(i%2),key:'key-000'+i,appearance:{nameId:'5555'},eggs:i}}))).flat();
   const data={jobs};
   assert.equal(e.suggest('@',data).length,12);
   assert.equal(e.suggest('@鱼',data)[0].player.key,'key-00017');

@@ -110,7 +110,7 @@ window.SalmonSearch = (() => {
       + `<li><strong>特定怪物</strong> <span>杀垫肩飞鱼最多、击倒铁球鱼前 5</span></li>`
       + `<li><strong>地图胜率</strong> <span>漂浮落难船胜率、新卷堡失败场次</span></li>`
       + `<li><strong>武器 / 队友</strong> <span>用滚筒的场次、和指定队友一起打的胜率</span></li>`
-      + `<li><strong>队友对比</strong> <span>输入 @ 选择队友，试试「@昵称的场均搬蛋」或「我和@昵称谁救人更多」。</span></li>`
+      + `<li><strong>队友对比</strong> <span>试试「我和@昵称谁救人更多」。@ 只补全累计同场至少 3 场的队友，其他人可输入完整昵称查询。</span></li>`
       + `<li><strong>特殊波次</strong> <span>烤架鱼、满潮狂潮、头目战记录</span></li>`
       + `<li><strong>时间范围</strong> <span>今晚胜率、上一期平均分、这一期的记录</span></li>`
       + `</ul>`
