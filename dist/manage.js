@@ -3,6 +3,7 @@
   let state=null,lastRun=null,busy=false,authPhase='idle',authAttempt=null;
   let openGeneration=0,refreshing=null,dataRefresh=Promise.resolve(),loadedVersion=null,needsData=true;
   const dialog=document.querySelector('#manage-dialog');
+  const manageIntro='一个实例保存一位玩家的数据。导入、同步和升级均保留已归档场次。';
   const html=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const paintedText=new WeakMap();
   const setText=(element,value)=>{if(paintedText.get(element)===value)return;paintedText.set(element,value);element.textContent=value};
@@ -14,14 +15,19 @@
   }
   function report(message,error=false){const element=document.querySelector('#manage-message');if(element){element.textContent=message;element.classList.toggle('error',error)}}
   function quickReport(message,error=false){const element=document.querySelector('#sync-feedback');element.hidden=false;element.textContent=message;element.classList.toggle('error',error)}
-  function authReport(message,error=false){
-    report(message,error);
-    const element=document.querySelector('#auth-message');if(element){element.hidden=false;element.textContent=message;element.classList.toggle('error',error)}
+  function authReport(message,{error=false,connected=false}={}){
+    report(connected?manageIntro:message,error);
+    const element=document.querySelector('#auth-message');if(!element)return;
+    // After verification the return-link form collapses. Keep the result in its place.
+    const anchor=document.querySelector(connected?'#auth-steps':'#disconnect-account');
+    if(element.previousElementSibling!==anchor)anchor.after(element);
+    element.hidden=false;element.textContent=message;element.classList.toggle('error',error);
+    if(connected)element.scrollIntoView({block:'nearest'});
   }
   function paintAuth(){
     const steps=document.querySelector('#auth-steps');if(!steps)return;
     if(authPhase==='waiting'&&authAttempt&&authAttempt.expires<=Date.now()){
-      authPhase='expired';authAttempt=null;authReport('本次登录链接已过期，请点击“重新生成登录链接”，再按步骤登录。',true);
+      authPhase='expired';authAttempt=null;authReport('本次登录链接已过期，请点击“重新生成登录链接”，再按步骤登录。',{error:true});
     }
     const waiting=authPhase==='waiting'&&authAttempt;
     steps.hidden=!waiting&&authPhase!=='submitting';
@@ -89,7 +95,7 @@
     });
     return dataRefresh;
   }
-  async function operation(action,{auth=false,quick=false,pending='正在处理…'}={}){if(busy)return;busy=true;const notify=auth?authReport:quick?quickReport:report;notify(pending);paintStatus();dialog.querySelectorAll('button,input,select').forEach(e=>e.disabled=true);try{await action();await refresh()}catch(error){if(auth){if(authPhase==='starting'||authPhase==='submitting'&&error.code!=='auth_callback'){authPhase='error';authAttempt=null}else if(authPhase==='submitting')authPhase='waiting';authReport(error.message,true)}else {if(error.code==='auth_required')state.sync.paused='auth_required';notify(error.message,true)}}finally{busy=false;dialog.querySelectorAll('button,input,select').forEach(e=>e.disabled=false);paintStatus()}}
+  async function operation(action,{auth=false,quick=false,pending='正在处理…'}={}){if(busy)return;busy=true;const notify=auth?authReport:quick?quickReport:report;notify(pending);paintStatus();dialog.querySelectorAll('button,input,select').forEach(e=>e.disabled=true);try{await action();await refresh()}catch(error){if(auth){if(authPhase==='starting'||authPhase==='submitting'&&error.code!=='auth_callback'){authPhase='error';authAttempt=null}else if(authPhase==='submitting')authPhase='waiting';authReport(error.message,{error:true})}else {if(error.code==='auth_required')state.sync.paused='auth_required';notify(error.message,true)}}finally{busy=false;dialog.querySelectorAll('button,input,select').forEach(e=>e.disabled=false);paintStatus()}}
   function startSync(quick=false){
     if(!state||busy||state.sync.active||needsLogin()||manualRetryAt()>Date.now())return;
     return operation(async()=>{await request('/api/sync',{});(quick?quickReport:report)('同步已在后台开始，完成后自动更新战绩。')},{quick,pending:'正在开始同步…'});
@@ -106,7 +112,7 @@
     try{await refresh()}catch{if(generation===openGeneration){const message=dialog.querySelector('#manage-loading');if(message)message.textContent='本地服务或战绩读取未完成。可以先诊断并导出结果，再检查 Docker 容器状态。'}return}
     if(generation!==openGeneration||!dialog.open)return;
     dialog.innerHTML=`<header class="manage-header"><div><div class="eyebrow">LOCAL DATA</div><h2 id="manage-title">数据与同步</h2></div><button class="close-chat" id="close-manage" aria-label="关闭数据管理">×</button></header>
-    <div class="manage-body"><p class="manage-message" id="manage-message" role="status">一个实例保存一位玩家的数据。导入、同步和升级均保留已归档场次。</p>
+    <div class="manage-body"><p class="manage-message" id="manage-message" role="status">${manageIntro}</p>
     <section><h3>导入已有记录</h3><p>选择 nxapi 导出的打工详情与排班汇总 JSON。可多选；没有汇总的记录会先保存，等待归类。重复导入会自动去重。</p><label class="file-picker">选择 JSON 文件<input id="import-files" type="file" accept=".json,application/json" multiple></label><button class="button primary" id="import-records">导入所选文件</button></section>
     <section class="auth-section" id="account-section" tabindex="-1" aria-labelledby="account-heading"><div class="auth-heading"><h3 id="account-heading">连接任天堂账号</h3><span class="auth-local">仅在本机保存</span></div><p id="account-state">${state.sync.paused==='auth_required'?'登录已失效，请重新连接后再同步。':state.connected?'已保存登录状态。':'尚未连接账号。'}</p>
     <p>使用游玩 Splatoon 3 的任天堂账号，按以下三步连接。密码只在任天堂页面输入。</p>
@@ -146,7 +152,9 @@
       if(!url.startsWith('npf71b963c1b7b6d119://auth'))throw Object.assign(new Error('请复制“选择此账号”按钮的链接，而不是地址栏的网址。'),{code:'auth_callback'});
       authPhase='submitting';input.value='';paintStatus();
       await request('/api/auth/complete',{url});authPhase='idle';authAttempt=null;
-      document.querySelector('#account-state').textContent='已保存登录状态。';authReport('连接成功！现在可以点击“立即同步”读取打工记录。');
+      document.querySelector('#account-state').textContent='已保存登录状态。';
+      paintAuth();
+      authReport('连接成功！现在可以点击“立即同步”读取打工记录。',{connected:true});
     },{auth:true,pending:'正在验证登录并保存连接，请稍候…'});
     document.querySelector('#disconnect-account').onclick=()=>operation(async()=>{await request('/api/auth/logout',{});authPhase='idle';authAttempt=null;document.querySelector('#auth-link').value='';document.querySelector('#account-state').textContent='已退出，战绩仍保留。';document.querySelector('#auto-sync').value='0';authReport('登录凭据已清除，自动同步已关闭。')},{auth:true,pending:'正在退出账号…'});
     document.querySelector('#sync-now').onclick=()=>startSync();

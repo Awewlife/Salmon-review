@@ -13,6 +13,7 @@ async function page({open=true,connected=false}={}){
     querySelector(selector){return elements.get(selector.slice(1))??null}
     querySelectorAll(){return [...elements.values()]}
     removeAttribute(key){delete this[key]}
+    after(element){element.previousElementSibling=this}
     showModal(){this.open=true}
     close(){this.open=false}
     scrollIntoView(){this.scrolled=true}
@@ -58,6 +59,13 @@ test('retrying callback clears its old error before validation finishes, and suc
   assert.match(p.get('auth-message').textContent,/连接成功/);assert.match(p.get('sync-status').textContent,/账号已连接/);
   assert.doesNotMatch(p.get('sync-status').textContent,/重新连接/);assert.match(p.get('sync-details').textContent,/上次同步未完成/);
   assert.equal(p.get('auth-steps').hidden,true);
+  assert.equal(p.get('auth-message').previousElementSibling,p.get('auth-steps'));
+  assert.equal(p.get('auth-message').scrolled,true);
+  assert.doesNotMatch(p.get('manage-message').textContent,/连接成功|正在验证/);
+  p.setTransport(async()=>({error:{code:'network',message:'网络暂时不可用'}}));
+  await p.get('connect-account').onclick();
+  assert.equal(p.get('auth-message').previousElementSibling,p.get('disconnect-account'));
+  assert.match(p.get('auth-message').textContent,/网络暂时不可用/);
 });
 test('disconnected shortcut opens the dialog at the account section without starting authentication',async()=>{
   const p=await page({open:false});let calls=0;p.setTransport(async()=>{calls++;return {}});
