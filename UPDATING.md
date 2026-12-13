@@ -1,6 +1,10 @@
 # 网页一键更新（0.5.0）
 
-## 玩家怎么用
+## Windows 独立安装版
+
+在 **数据与同步 → 版本与更新** 中打开发行页。右键点击托盘图标退出，再运行新版 `windows-x64-setup.exe`。程序与数据分开保存，卸载也会保留 `%LOCALAPPDATA%\Salmon Review\data`。从 Docker 版迁移需要先备份再恢复，详见 README。
+
+## Docker 版怎么用
 
 从 0.3.9 及更早版本升级到 0.3.10 或更新版本，必须完整解压新版 Windows 安装包并用其中的 Start.cmd 启动一次，沿用原 Compose 项目名和数据卷。此后主程序和更新组件都会通过网页一并升级，无需为了更新组件的新功能反复下载完整包。请保留并使用 0.3.10 或更新的启动器。
 
@@ -35,6 +39,16 @@
 - v0.3.9 更新组件在成功更新后按下文保留策略清理旧镜像和备份；旧组件仍保留备份。空间不足时停止更新。
 
 ## 维护者发布
+
+Windows x64 安装包与 Docker 镜像使用同一 Git 提交。在 Windows x64 机器上安装 Git 和 NSIS 3，使用系统的 .NET Framework 编译器，在仓库根目录运行以下命令。构建目录需在仓库外且尚不存在。
+
+```powershell
+$build = Join-Path $env:TEMP ('Salmon-build-' + [guid]::NewGuid())
+.\scripts\build-windows.ps1 -BuildDirectory $build -MakensisPath 'C:\Program Files (x86)\NSIS\makensis.exe'
+& "$build\payload\node.exe" tests/windows-desktop.mjs
+```
+
+构建脚本从 Git 导出指定版本（默认 HEAD），核对 Windows Node.js 压缩包的 SHA-256，按锁文件安装生产依赖并生成许可清单。也可用 `-NsisImage` 指定已装 makensis 的本地 Linux 构建镜像。桌面测试需在没有托盘实例且 8791 端口空闲的测试机上运行，使用临时数据。还应实测安装、运行中升级拦截、覆盖安装及卸载。仅将最终 setup.exe 加入同版本草稿，勿上传整个构建目录。完成本地更新清单签名后，移除草稿的 unsigned 清单，重新计算所有附件的 SHA256SUMS.txt。Docker 的更新清单签名不包含 Windows Authenticode 签名。
 
 私钥在维护者机器的仓库外目录保存，用 `scripts/init-update-key.mjs <私钥目录>` 初始化；公钥 `server/updater/public-key.pem` 随源码和镜像发布。私钥不得提交、打包、放入镜像或发给玩家。安全备份此密钥，丢失后的信任迁移需要重新安装完整包。
 
