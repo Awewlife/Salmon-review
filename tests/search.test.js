@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createApp } from '../server/main.js';
 import { fixture } from './fixtures.js';
+import { checkEnglishJobSearch } from './search-languages.js';
 
 const distSource = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 // Keep slang examples independent of edits to the local nickname file.
@@ -458,7 +459,7 @@ test('multi-condition queries: current shift, top-N boundary ties, weapons, team
   assert.deepEqual(ids(specialMatch), ['job-2']);
 });
 
-test('gradePoint compares rank before point, null metrics are never coerced to 0, and non-Chinese data matches via aliases', () => {
+test('gradePoint compares rank before point and null metrics are never coerced to 0', () => {
   const engine = createEngine({ withGradeChart: true });
   const gradeData = {
     shifts: [{ id: 's1' }],
@@ -477,7 +478,10 @@ test('gradePoint compares rank before point, null metrics are never coerced to 0
   assert.deepEqual(ids(deathsRes), ['j-low-point-high-rank']);
   assert.equal(deathsRes.items[0].value, 2);
 
-  // English NSO data matched by Chinese slang query
+});
+
+test('searches English NSO names with Chinese Salmonid and stage aliases', () => {
+  const engine = createEngine();
   const englishData = {
     shifts: [{ id: 's-en' }],
     jobs: [
@@ -490,13 +494,7 @@ test('gradePoint compares rank before point, null metrics are never coerced to 0
       })
     ]
   };
-  const enBoss = engine.search('杀垃圾桶最多的一场', englishData, 's-en');
-  assert.deepEqual(ids(enBoss), ['j-en-1']);
-  assert.equal(enBoss.items[0].value, 4);
-
-  const enStage = engine.search('破船胜率', englishData, 's-en');
-  assert.equal(enStage.summary.sampleCount, 1);
-  assert.equal(enStage.summary.value, 100);
+  checkEnglishJobSearch(engine, englishData, 's-en', 'j-en-1');
 });
 
 test('fallback handling: empty data, empty/unrecognized input, and zero-match filters', () => {
@@ -926,6 +924,10 @@ test('Salmonid nickname initials work with an old server and the loaded dictiona
   vm.runInContext(distSource('search-engine.js'),ctx);
   const legacy=ctx.window.SalmonSearchEngine,d={jobs:[]};
   assert.equal(legacy.suggest('车',d)[0].canonical,'铁板鱼');
+  for(const [alias,canonical] of [['竖纲','辰龙'],['嘴纲','巨颚'],['伞鱼','蝙蝠鱼'],['塔鱼','高塔鱼']]){
+    assert.equal(legacy.suggest(alias,d)[0].canonical,canonical);
+  }
+  assert.equal(legacy.suggest('胖子',d).length,0);
   assert.equal(legacy.suggest('击杀垃',d)[0].canonical,'垫肩飞鱼');
   assert.equal(legacy.suggest('伞',d)[0].canonical,'蝙蝠鱼');
   assert.equal(legacy.suggest('用伞',d)[0].type,'family');

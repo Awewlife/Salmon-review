@@ -71,12 +71,11 @@ window.SalmonSearchEngine = (() => {
   // Older servers can serve the search UI without the nickname endpoint.
   // A loaded file, including an empty one, always replaces these defaults.
   const fallbackNicknames = [
-    '垫肩飞鱼=垃圾桶、垫肩、导弹、飞鱼', '高塔鱼=塔、塔鱼、高塔、铁塔', '铁球鱼=铁球、大炮',
-    '炸弹鱼=绿帽、炸弹', '蛇鱼=蛇、大蛇', '铁板鱼=车、铁板、小车、铲车',
-    '鼹鼠鱼=鼹鼠、地鼠', '蝙蝠鱼=伞鱼、蝙蝠、雨伞', '柱鱼=柱子、鱼棒、柱',
-    '潜水鱼=潜水、海豚', '锅盖鱼=锅盖、飞碟', '金鲑鱼=金鱼', '烤架鱼=烤架、铁板烧',
-    '泥鲑鱼=泥鱼', '直升机鲑鱼=直升机', '横纲=胖子、相扑', '辰龙=竖纲、飞龙、长龙',
-    '巨颚=嘴纲、大颚', '头目联合=三头目、三王、三纲'
+    '垫肩飞鱼=垃圾桶、垫肩、导弹、肩垫', '高塔鱼=塔、塔鱼、高塔', '铁球鱼=铁球', '炸弹鱼=绿帽',
+    '蛇鱼=蛇', '铁板鱼=车、铁板', '鼹鼠鱼=鼹鼠', '蝙蝠鱼=伞鱼、蝙蝠',
+    '柱鱼=柱子', '潜水鱼=潜水、海豚', '锅盖鱼=锅盖', '金鲑鱼=',
+    '烤架鱼=烤架', '泥鲑鱼=', '直升机鲑鱼=直升机、直升機', '横纲=',
+    '辰龙=竖纲', '巨颚=嘴纲', '头目联合='
   ];
   const nicknames = new Map();
   for (const line of window.SalmonidAliasText?.split(/\r?\n/) ?? fallbackNicknames) {
@@ -367,27 +366,29 @@ window.SalmonSearchEngine = (() => {
     return metric;
   }
 
+  // Canonical names, edited aliases and NSO's localized job names share the
+  // normalized key used for completion and matching (original search in #1).
   function buildAliasEntries(map, dynamicNames = []) {
     const seen = new Set();
     const entries = [];
+    function add(name, canonical) {
+      if (typeof name !== 'string') return;
+      const alias = name.trim();
+      if (!alias) return;
+      const norm = normalize(alias);
+      const key = `${norm}\0${canonical}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      entries.push({ alias, norm, canonical });
+    }
     for (const [canonical, list] of Object.entries(map)) {
-      const candidates = [canonical, ...list];
-      for (const alias of candidates) {
-        const key = `${normalize(alias)}\0${canonical}`;
-        if (!alias || seen.has(key)) continue;
-        seen.add(key);
-        entries.push({ alias, norm: normalize(alias), canonical });
-      }
+      add(canonical, canonical);
+      for (const alias of list) add(alias, canonical);
     }
     for (const name of dynamicNames) {
-      if (!name || typeof name !== 'string') continue;
+      if (typeof name !== 'string') continue;
       const trimmed = name.trim();
-      if (!trimmed) continue;
-      const resolved = resolveCanonical(trimmed, map) ?? trimmed;
-      const key = `${normalize(trimmed)}\0${resolved}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      entries.push({ alias: trimmed, norm: normalize(trimmed), canonical: resolved });
+      add(trimmed, resolveCanonical(trimmed, map) ?? trimmed);
     }
     entries.sort((a, b) => b.norm.length - a.norm.length || a.norm.localeCompare(b.norm));
     return entries;

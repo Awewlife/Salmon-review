@@ -11,6 +11,7 @@ import {pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 import {setTimeout as pause} from 'node:timers/promises';
 import {fixture} from './fixtures.js';
+import {checkEnglishJobSearch} from './search-languages.js';
 
 const app=path.dirname(process.execPath);
 const launcher=path.join(app,'SalmonReview.exe');
@@ -57,6 +58,11 @@ try {
     assert.deepEqual(await request(port,'/api/update/status'),{enabled:false,desktop:true});
     const documents=['REGULAR','BIG_RUN','TEAM_CONTEST'].flatMap((rule,index)=>{
       const {record,summary}=fixture({id:'example-'+index,rule,start:'2026-09-'+(11+index*2)+'T00:00:00Z'});
+      if(rule==='REGULAR'){
+        record.result.coopStage.name="Marooner's Bay";
+        record.result.enemyResults=[{enemy:{name:'Flyfish'},defeatCount:4,teamDefeatCount:6,popCount:7}];
+        record.result.bossResult={boss:{name:'Cohozuna'},hasDefeatBoss:true};
+      }
       return [summary,record];
     });
     const send=(resource,body)=>request(port,resource,{method:'POST',headers:{'Content-Type':'application/json','X-Salmon-CSRF':status.csrf},body:JSON.stringify(body)});
@@ -70,6 +76,8 @@ try {
     for(const file of ['salmonid-aliases.js','grade-chart.js','search-engine.js'])vm.runInContext(await request(port,'/'+file),ctx);
     const result=ctx.window.SalmonSearchEngine.search('我杀怪最多的是哪一场',snapshot,snapshot.jobs[0].shift);
     assert.ok(result.groups?.length===2||result.items?.length>0);
+    const job=snapshot.jobs.find(j=>j.rule==='REGULAR');
+    checkEnglishJobSearch(ctx.window.SalmonSearchEngine,snapshot,job.shift,job.id);
     assert.match(await request(port,'/'),/search-dialog/);
     console.log('Port fallback, empty startup, import, restore and three-mode search passed');
   }finally{
