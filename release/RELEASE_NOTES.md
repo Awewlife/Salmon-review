@@ -1,6 +1,6 @@
-# Salmon Review v0.5.0
+# Salmon Review v0.5.1
 
-**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.0/SalmonReview-v0.5.0-windows-x64-setup.exe)** · 无需 Docker 或另装 Node.js。已有 Docker 版的用户可继续使用网页更新。
+**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64-setup.exe)** · 无需 Docker 或另装 Node.js。已有 Docker 版的用户可继续使用网页更新。
 
 在总览按日期、武器或队友查战绩。已保存且有排班汇总的大型跑和团队打工竞赛可以直接查看。
 
@@ -34,9 +34,9 @@
 
 | 系统 | 安装包 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | `SalmonReview-v0.5.0-windows-x64.zip` | `Start.cmd` |
-| Intel Mac | `SalmonReview-v0.5.0-macos-x64.zip` | `Start.command` |
-| Apple Silicon Mac | `SalmonReview-v0.5.0-macos-arm64.zip` | `Start.command` |
+| Windows x64 | `SalmonReview-v0.5.1-windows-x64.zip` | `Start.cmd` |
+| Intel Mac | `SalmonReview-v0.5.1-macos-x64.zip` | `Start.command` |
+| Apple Silicon Mac | `SalmonReview-v0.5.1-macos-arm64.zip` | `Start.command` |
 
 需要 Docker Desktop 的 Linux 容器模式。手动升级和旧私有版迁移须沿用原项目名与数据卷，不要删除原实例。
 

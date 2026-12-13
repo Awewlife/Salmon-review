@@ -9,11 +9,11 @@
 
 Salmon Review 是一个本地运行的 Splatoon 3 鲑鱼跑记录与复盘工具。它将打工记录保存在电脑上，并通过浏览器展示个人表现、队友对比和段位分数变化。
 
-当前源码版本：**0.5.0**；可下载安装的版本以发行页为准。本项目不是任天堂官方产品。公开发行版无需 GitHub 账号即可下载。
+当前源码版本：**0.5.1**；可下载安装的版本以发行页为准。本项目不是任天堂官方产品。公开发行版无需 GitHub 账号即可下载。
 
 [下载发行版](https://github.com/Awewlife/Salmon-review/releases/latest) · [更新记录](CHANGELOG.md) · [测试说明](BETA_TESTING.md) · [网页更新说明](UPDATING.md)
 
-**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.0/SalmonReview-v0.5.0-windows-x64-setup.exe)**。双击安装，打开后会自动进入默认浏览器。无需安装 Docker 或 Node.js。已有 Docker 版的用户可以继续在网页中更新，改用 EXE 前请先下载数据备份。
+**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64-setup.exe)**。双击安装，打开后会自动进入默认浏览器。无需安装 Docker 或 Node.js。已有 Docker 版的用户可以继续在网页中更新，改用 EXE 前请先下载数据备份。
 
 ## 功能概览
 | 功能 | 说明 |

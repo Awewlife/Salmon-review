@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.0
+## 0.5.1
+
+0.5.0 仅用于构建验证。本次正式版包括已校对的怪物俗称表。
 
 感谢 [newanull](https://github.com/newanull) 在 [PR #1](https://github.com/Awewlife/Salmon-review/pull/1) 中实现首版本地自然语言搜索。本版沿用其查询解析和执行框架，并扩展了搜索界面、统计口径和测试。
 
