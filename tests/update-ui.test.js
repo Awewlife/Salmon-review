@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../dist/update.js',import.meta.url),'utf8');
+test('native Windows offers an installer link without starting the Docker updater',async()=>{
+  const f=await fixture(false,()=>null,{enabled:false,desktop:true});
+  await f.c.window.SalmonUpdates.open();
+  const dialog=f.element('#update-dialog');
+  assert.match(dialog.innerHTML,/releases\/latest/);
+  assert.match(dialog.innerHTML,/系统托盘/);
+  assert.doesNotMatch(dialog.innerHTML,/Docker|update-token|check-update/);
+  assert.match(f.element('#manage-update-status').textContent,/Windows/);
+  assert.ok(f.calls.every(c=>c.url.endsWith('/status')));
+  f.element('#close-update').onclick();
+  assert.equal(dialog.open,false);
+});
 test('current release notice waits for update component to finish its transaction',async()=>{
   const f=await fixture(false),versions=[];
   f.c.window.SalmonReleaseNotes={observe:version=>versions.push(version)};

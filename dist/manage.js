@@ -109,7 +109,7 @@
     document.querySelector('#retry-manage').onclick=()=>window.openManage({section});
     dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
     if(!dialog.open)dialog.showModal();
-    try{await refresh()}catch{if(generation===openGeneration){const message=dialog.querySelector('#manage-loading');if(message)message.textContent='本地服务或战绩读取未完成。可以先诊断并导出结果，再检查 Docker 容器状态。'}return}
+    try{await refresh()}catch{if(generation===openGeneration){const message=dialog.querySelector('#manage-loading');if(message)message.textContent='本地服务或战绩读取未完成。请检查托盘应用或 Docker 容器是否正在运行，也可导出诊断结果。'}return}
     if(generation!==openGeneration||!dialog.open)return;
     dialog.innerHTML=`<header class="manage-header"><div><div class="eyebrow">LOCAL DATA</div><h2 id="manage-title">数据与同步</h2></div><button class="close-chat" id="close-manage" aria-label="关闭数据管理">×</button></header>
     <div class="manage-body"><p class="manage-message" id="manage-message" role="status">${manageIntro}</p>

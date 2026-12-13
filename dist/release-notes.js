@@ -2,6 +2,7 @@
 window.SalmonReleaseNotes=(()=>{
   // Ship these notes with the app so a completed update needs no GitHub request.
   const releases={'0.5.0':[
+    "新增 Windows x64 安装版，无需 Docker，可从系统托盘打开或退出。",
     "在总览按日期、排班、地图、武器和怪物搜索战绩，检索说明和补全支持俗称。",
     "输入 @ 查队友数据、对比同场表现，或查看最常一起打工的队友。",
     "大型跑和团队打工竞赛纳入统计。三波和五波对局的单场搬蛋与击杀纪录分开排名。",

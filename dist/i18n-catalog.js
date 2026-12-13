@@ -6,6 +6,10 @@ window.SalmonLocaleCatalog={
     "大型跑和团队打工竞赛纳入统计。三波和五波对局的单场搬蛋与击杀纪录分开排名。": ["大型跑和團隊打工競賽納入統計。三波和五波對局的單場搬蛋與擊殺紀錄分開排名。","Big Run and Eggstra Work are included. Golden Egg and splat records have separate rankings for three- and five-wave jobs.","ビッグランとバイトチームコンテストに対応しました。金イクラ納品数とオオモノ撃破数の記録は3WAVEと5WAVEで別々に集計します。"],
     "按类别查武器时可查看实际配发波次，击杀数按整场统计。": ["按類別查武器時可查看實際配發波次，擊殺數按整場統計。","Search by weapon class to see the waves you received each weapon. Splat counts cover the entire job.","ブキ種で検索すると、支給されたWAVEを確認できます。撃破数はバイト全体の合計です。"],
     "搜索全部战绩": ["搜尋全部戰績", "Search all jobs", "全バイトを検索"],
+    "新增 Windows x64 安装版，无需 Docker，可从系统托盘打开或退出。": ["新增 Windows x64 安裝版，無需 Docker，可從系統匣開啟或結束。","The new Windows x64 installer runs without Docker. Open or quit from the system tray.","Windows x64 インストーラー版を追加しました。Docker は不要です。通知領域から開くことも終了することもできます。"],
+    "Windows 安装版，请下载新版安装程序更新。": ["Windows 安裝版，請下載新版安裝程式更新。","Windows desktop edition. Download the latest installer to update.","Windows 版は最新のインストーラーで更新できます。"],
+    "从系统托盘退出 Salmon Review，再运行新版 Windows 安装程序。升级会保留本机战绩和账号。": ["請從系統匣結束 Salmon Review，再執行新版 Windows 安裝程式。升級會保留本機戰績和帳號。","Quit Salmon Review from the system tray, then run the new Windows installer. Your local records and account will be kept.","通知領域から Salmon Review を終了して、新しい Windows インストーラーを実行してください。記録とアカウントは保持されます。"],
+    "前往 GitHub 下载新版": ["前往 GitHub 下載新版","Download the latest release on GitHub","GitHub で最新版をダウンロード"],
     "搜索战绩": ["搜尋戰績", "Search jobs", "バイト履歴を検索"],
     "团队打工竞赛": ["團隊打工競賽", "Eggstra Work", "バイトチームコンテスト"],
     "模式：团队打工竞赛": ["模式：團隊打工競賽", "Eggstra Work", "バイトチームコンテスト"],
@@ -2182,10 +2186,10 @@ window.SalmonLocaleCatalog={
       "Background sync started. Records update when it finishes.",
       "バックグラウンド同期を開始しました。完了後に記録を更新します。"
     ],
-    "本地服务或战绩读取未完成。可以先诊断并导出结果，再检查 Docker 容器状态。": [
-      "本地服務或戰績讀取未完成。可以先診斷並匯出結果，再檢查 Docker 容器狀態。",
-      "Local service or record loading is incomplete. Export diagnostics and check Docker containers.",
-      "サービスまたは記録の読込が未完了です。診断結果を出力しDockerコンテナーを確認してください。"
+    "本地服务或战绩读取未完成。请检查托盘应用或 Docker 容器是否正在运行，也可导出诊断结果。": [
+      "本機服務或戰績讀取未完成。請檢查系統匣應用程式或 Docker 容器是否在執行，也可匯出診斷結果。",
+      "Could not load local records. Check the tray app or Docker containers, or export diagnostics.",
+      "記録を読み込めません。通知領域のアプリまたは Docker コンテナーを確認してください。診断結果も出力できます。"
     ],
     "一个实例保存一位玩家的数据。导入、同步和升级均保留已归档场次。": [
       "一個例項儲存一位玩家的資料。匯入、同步和升級均保留已歸檔場次。",
