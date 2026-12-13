@@ -2186,7 +2186,7 @@ window.SalmonLocaleCatalog={
       "Background sync started. Records update when it finishes.",
       "バックグラウンド同期を開始しました。完了後に記録を更新します。"
     ],
-    "本地服务或战绩读取未完成。请检查托盘应用或 Docker 容器是否正在运行，也可导出诊断结果。": [
+    "本地服务或战绩读取未完成。请检查托盘应用或 Docker 容器是否正在运行，也可先诊断并导出结果。": [
       "本機服務或戰績讀取未完成。請檢查系統匣應用程式或 Docker 容器是否在執行，也可匯出診斷結果。",
       "Could not load local records. Check the tray app or Docker containers, or export diagnostics.",
       "記録を読み込めません。通知領域のアプリまたは Docker コンテナーを確認してください。診断結果も出力できます。"
