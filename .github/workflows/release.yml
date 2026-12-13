@@ -60,9 +60,14 @@ jobs:
       - name: Package installers, image and unsigned update payload
         env:
           ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
-          python scripts/collect-release-sources.py --image "salmon-review:$VERSION" --output "$RUNNER_TEMP/source-cache"
+          seed=()
+          if gh release download --pattern 'SalmonReview-v*-third-party.zip' --output "$RUNNER_TEMP/previous.zip"; then
+            seed=(--seed-archive "$RUNNER_TEMP/previous.zip")
+          fi
+          python scripts/collect-release-sources.py --image "salmon-review:$VERSION" --output "$RUNNER_TEMP/source-cache" "${seed[@]}"
           python scripts/package-release.py --platform "linux/$ARCH" --sources "$RUNNER_TEMP/source-cache" --output "$RUNNER_TEMP/salmon-artifacts"
       - name: Verify empty startup without container network access
         run: |

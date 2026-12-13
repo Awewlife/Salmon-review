@@ -19,6 +19,22 @@ merge_spec.loader.exec_module(merge_release)
 
 
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_only_locked_matching_sources_are_reused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'old.zip'
+            cache = Path(directory) / 'cache'
+            lock = {'files': [{'file': name, 'bytes': 3, 'sha256': hashlib.sha256(b'abc').hexdigest()}
+                              for name in ['pkg/ok', 'changed', 'missing']]}
+            with zipfile.ZipFile(archive, 'w') as z:
+                z.writestr('sources/pkg/ok', b'abc')
+                z.writestr('sources/changed', b'def')
+                z.writestr('sources/../other', b'abc')
+            package.release_sources.seed_cache(cache, lock, archive)
+            self.assertEqual((cache / 'pkg/ok').read_bytes(), b'abc')
+            self.assertFalse((cache / 'changed').exists())
+            self.assertFalse((cache / 'missing').exists())
+            self.assertFalse((cache.parent / 'other').exists())
+
     def test_source_inventory_is_selected_and_checked_for_each_cpu(self):
         lock = {'imageInventory': {'fixture': 'amd64'}, 'platformInventories': {'linux/arm64': {'fixture': 'arm64'}}}
         for arch in ['amd64', 'arm64', 'riscv64']:

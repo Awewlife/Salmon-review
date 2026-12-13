@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,28 @@ def verify_image(image, lock):
         raise ValueError('Source lock does not match installed system/native versions; regenerate and review it')
 
 
+def seed_cache(directory, lock, archive):
+    """Reuse only files named and hash-pinned by this revision, never extract the whole ZIP."""
+    with zipfile.ZipFile(archive) as bundle:
+        for record in lock['files']:
+            try:
+                member = bundle.getinfo('sources/' + record['file'])
+            except KeyError:
+                continue
+            if member.file_size != record['bytes']:
+                continue
+            target = target_file(directory, record)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_suffix(target.suffix + '.seed')
+            try:
+                with bundle.open(member) as source, temp.open('xb') as out:
+                    shutil.copyfileobj(source, out)
+                if digest(temp) == record['sha256']:
+                    temp.replace(target)
+            finally:
+                temp.unlink(missing_ok=True)
+
+
 def download(directory, record):
     target = target_file(directory, record)
     if target.is_file() and target.stat().st_size == record['bytes'] and digest(target) == record['sha256']:
@@ -84,12 +107,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--image', required=True)
     parser.add_argument('--output', required=True)
+    parser.add_argument('--seed-archive', type=Path, help='A previous third-party ZIP, checked against the current lock')
     args = parser.parse_args()
     directory = Path(args.output).resolve()
     if directory == ROOT or ROOT in directory.parents:
         raise SystemExit('Keep downloaded source archives outside the checkout')
     lock = json.loads(LOCK.read_text('utf-8'))
     verify_image(args.image, lock)
+    if args.seed_archive:
+        seed_cache(directory, lock, args.seed_archive)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(lambda record: download(directory, record), lock['files']))
     verify_files(directory, lock)
