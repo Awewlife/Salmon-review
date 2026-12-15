@@ -1,6 +1,6 @@
 # Salmon Review
 
-**[跳到安装 ↓](#安装)** · [下载 Windows 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64-setup.exe) · [其他版本](https://github.com/Awewlife/Salmon-review/releases/latest)
+**[跳到安装 ↓](#安装)** · [下载 Windows 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-windows-x64-setup.exe) · [其他版本](https://github.com/Awewlife/Salmon-review/releases/latest)
 
 Salmon Review 是《斯普拉遁 3》的非官方打工复盘工具。战绩保存在你自己的电脑上，打开浏览器就能 **按排班复盘、跨期搜战绩、和队鱿对比同场表现**。常规打工、大型跑和团队打工竞赛都能查。
 
@@ -34,14 +34,14 @@ Salmon Review 是《斯普拉遁 3》的非官方打工复盘工具。战绩保�
 
 ## 安装
 
-下列安装包来自 [v0.5.1 发行页](https://github.com/Awewlife/Salmon-review/releases/tag/v0.5.1)，无需登录 GitHub。选适合你电脑的一个即可。
+下列安装包来自 [v0.6.0 发行页](https://github.com/Awewlife/Salmon-review/releases/tag/v0.6.0)，无需登录 GitHub。选适合你电脑的一个即可。
 
 ### Windows 10 / 11（Intel 或 AMD 64 位）
 
-1. **[下载 Windows 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64-setup.exe)**（EXE，约 32 MB），双击安装。无需 Docker。
+1. **[下载 Windows 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-windows-x64-setup.exe)**（EXE，约 32 MB），双击安装。无需 Docker。
 2. 从开始菜单启动 **Salmon Review**，在自动打开的浏览器里[连接账号](#连接账号)。
 
-安装程序尚无 Windows 代码签名，系统可能提示“未知发布者”。请核对下载来源和[文件校验值](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SHA256SUMS.txt)。关闭网页后程序仍在运行，双击托盘图标可重新打开，右键选 **退出** 可停止运行。
+安装程序尚无 Windows 代码签名，系统可能提示“未知发布者”。请核对下载来源和[文件校验值](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SHA256SUMS.txt)。关闭网页后程序仍在运行，双击托盘图标可重新打开，右键选 **退出** 可停止运行。
 
 **已经在用 Docker 版？** 可以继续在网页里更新。改用 EXE 前请先[备份并迁移](#备份和更新)，两个版本不会自动共享战绩。
 
@@ -54,9 +54,9 @@ Salmon Review 是《斯普拉遁 3》的非官方打工复盘工具。战绩保�
 
 | 电脑 | 安装包 | 双击启动 |
 | --- | --- | --- |
-| Mac，Apple M 系列 | [下载 Mac ARM64 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-macos-arm64.zip) | `Start.command` |
-| Mac，Intel 处理器 | [下载 Mac Intel 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-macos-x64.zip) | `Start.command` |
-| Windows x64，使用 Docker | [下载 Windows Docker 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64.zip) | `Start.cmd` |
+| Mac，Apple M 系列 | [下载 Mac ARM64 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-macos-arm64.zip) | `Start.command` |
+| Mac，Intel 处理器 | [下载 Mac Intel 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-macos-x64.zip) | `Start.command` |
+| Windows x64，使用 Docker | [下载 Windows Docker 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-windows-x64.zip) | `Start.cmd` |
 
 启动后[连接账号](#连接账号)。浏览器没有自动打开时，访问[本机页面](http://127.0.0.1:8787/)。GitHub 的 `Source code` 压缩包不能直接安装。[启动遇到问题](docs/guide.md#启动问题) · [Linux 手动启动](docs/technical.md#手动启动)
 
@@ -73,7 +73,7 @@ Salmon Review 是《斯普拉遁 3》的非官方打工复盘工具。战绩保�
 ## 备份和更新
 
 - **换电脑或从 Docker 迁移到 EXE**，先在旧版的 **数据与同步 → 备份与恢复** 下载数据备份。新版中点 **选择备份 → 恢复并合并**，重新连接同一账号。核对记录前请保留旧数据。
-- **Windows 安装版** 从托盘退出后，运行新版 EXE。升级和卸载都会保留本机战绩与登录数据。
+- **Windows 安装版** 使用 v0.5.1 的用户先从托盘退出，手动安装一次新版。之后默认自动检查，点击 **立即更新** 即可完成下载、校验、安装和重启。也可在 **数据与同步 → 版本与更新** 开启全自动更新。[升级注意事项](docs/guide.md#windows-安装版)
 - **Docker 版** 在 **数据与同步 → 版本与更新** 里操作。请保留原项目名和数据卷。[旧版升级与迁移](docs/guide.md#更新和迁移)
 
 ## 数据和隐私

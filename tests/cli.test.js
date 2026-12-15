@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {CliAccount} from '../server/account.js';
 import {syncCli} from '../server/sync-cli.js';
-import {cliError} from '../server/nxapi-cli.js';
+import {cliError,launchProfile} from '../server/nxapi-cli.js';
 import {createApp} from '../server/main.js';
 const fixture=fileURLToPath(new URL('./cli-fixture.mjs',import.meta.url));
 function fake(mode){return (profile,args)=>spawn(process.execPath,[fixture,mode,profile,args[2]??''],{stdio:['pipe','pipe','pipe'],windowsHide:true})}
@@ -50,6 +50,31 @@ test('CLI sync recovers a truncated file after restart instead of letting nxapi 
   const dir=directory(t),out=path.join(dir,'exports');mkdirSync(out);writeFileSync(path.join(out,'splatnet3-coop-result-fixture.json'),'{');
   const events=[];await syncCli({credentials:{backend:'nxapi-cli',profile:dir},exportDirectory:out,known:[]},async(type,value)=>events.push({type,value}),{launch:fake('sync-ok'),interval:15});
   assert.equal(events.filter(e=>e.type==='record').length,1);assert(readdirSync(out).some(name=>name.includes('.incomplete-')));
+});
+function coopDump(t){
+  const dir=directory(t),input={credentials:{backend:'nxapi-cli',profile:dir},exportDirectory:path.join(dir,'exports'),known:[]};
+  const entry=fileURLToPath(new URL('./coop-cli-fixture.mjs',import.meta.url));
+  const run=mode=>syncCli(input,async(type,value)=>{
+    if(type==='record')input.known.push(value.result.id);
+  },{launch:(profile,args)=>launchProfile(profile,entry,[...args,mode]),interval:30});
+  return {run,input};
+}
+test('real dump keeps complete new and cached records on a background network failure only',async t=>{
+  const {run,input}=coopDump(t);
+  await assert.rejects(run('missing'),/^Error: network$/);assert.equal(input.known.length,0);
+  assert.deepEqual(await run('saved'),{done:1,total:1,renewalFailed:true});
+  assert.deepEqual(await run('cached'),{done:1,total:1,renewalFailed:true});
+  assert.equal(input.known.length,1);
+});
+test('real dump retries temporary history and detail failures without replaying the whole command',async t=>{
+  const {run,input}=coopDump(t);
+  assert.deepEqual(await run('retry'),{done:1,total:1});assert.equal(input.known.length,1);
+});
+test('a complete dump cannot override an expired login, disabled authentication or Retry-After',async t=>{
+  await assert.rejects(coopDump(t).run('auth'),/^Error: auth_required$/);
+  await assert.rejects(coopDump(t).run('disabled'),/^Error: upstream_disabled$/);
+  const start=Date.now();
+  await assert.rejects(coopDump(t).run('limited'),error=>error.message==='rate_limited'&&error.retryAt>=start+42000&&error.retryAt<=Date.now()+42000);
 });
 test('web account flow works without client configuration and returns no CLI token output',async t=>{
   const dir=mkdtempSync(path.join(os.tmpdir(),'salmon-cli-http-test-'));

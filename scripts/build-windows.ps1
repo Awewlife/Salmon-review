@@ -67,5 +67,12 @@ try {
     }
     Confirm-CommandSucceeded 'NSIS installer'
     $installer = Get-Item -LiteralPath "SalmonReview-v$version-windows-x64-setup.exe"
-    [pscustomobject]@{ Path=$installer.FullName; Bytes=$installer.Length; SHA256=(Get-FileHash -LiteralPath $installer.FullName).Hash; Tree=$tree }
+    $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $manifest = [ordered]@{
+        format=1; platform='windows-x64'; repository='Awewlife/Salmon-review'; dataFormat=1
+        version=$version; asset=$installer.Name; bytes=$installer.Length; sha256=$digest
+    }
+    $unsigned = Join-Path $build 'unsigned-update-windows-x64.json'
+    [IO.File]::WriteAllText($unsigned,($manifest | ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+    [pscustomobject]@{ Path=$installer.FullName; Bytes=$installer.Length; SHA256=$digest; Tree=$tree; UnsignedManifest=$unsigned }
 } finally { Pop-Location }

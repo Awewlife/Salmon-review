@@ -1,8 +1,12 @@
-# 网页一键更新（0.5.1）
+# 更新与恢复
 
 ## Windows 独立安装版
 
-在 **数据与同步 → 版本与更新** 中打开发行页。右键点击托盘图标退出，再运行新版 `windows-x64-setup.exe`。程序与数据分开保存，卸载也会保留 `%LOCALAPPDATA%\Salmon Review\data`。从 Docker 版迁移需要先备份再恢复，详见 README。
+使用 v0.5.1 的用户需要先手动升级一次。若修改过程序目录中的怪物俗称表，请先[保存个人词表](docs/guide.md#补全名字和俗称)。右键点击托盘图标退出，再运行新版 `windows-x64-setup.exe`。程序与数据分开保存，卸载也会保留 `%LOCALAPPDATA%\Salmon Review\data`。从 Docker 版迁移需要先备份再恢复，详见 README。
+
+新版托盘程序在启动时及运行期间每 12 小时检查 GitHub 的最新正式版。默认只提示，点击 **立即更新** 后自动下载、校验、安装并重启。可在 **数据与同步 → 版本与更新** 手动检查或开启 **全自动更新**。下载或等待时可以取消，安装会等登录、同步、导入和恢复等操作结束。
+
+签名或文件校验失败时不会运行安装包。安装期间会用临时数据库检查新版能否启动。检查失败会尝试恢复原程序，停止自动重试该版本，用户可以手动重试。程序未自动打开时请从开始菜单打开，或手动安装完整包。Windows 安装版没有 Docker 更新卷，重要记录建议先从网页备份。
 
 ## Docker 版怎么用
 
@@ -48,7 +52,22 @@ $build = Join-Path $env:TEMP ('Salmon-build-' + [guid]::NewGuid())
 & "$build\payload\node.exe" tests/windows-desktop.mjs
 ```
 
-构建脚本从 Git 导出指定版本（默认 HEAD），核对 Windows Node.js 压缩包的 SHA-256，按锁文件安装生产依赖并生成许可清单。也可用 `-NsisImage` 指定已装 makensis 的本地 Linux 构建镜像。桌面测试需在没有托盘实例且 8791 端口空闲的测试机上运行，使用临时数据。还应实测安装、运行中升级拦截、覆盖安装及卸载。仅将最终 setup.exe 加入同版本草稿，勿上传整个构建目录。完成本地更新清单签名后，移除草稿的 unsigned 清单，重新计算所有附件的 SHA256SUMS.txt。Docker 的更新清单签名不包含 Windows Authenticode 签名。
+构建脚本从 Git 导出指定版本（默认 HEAD），核对 Windows Node.js 压缩包的 SHA-256，按锁文件安装生产依赖并生成许可清单。也可用 `-NsisImage` 指定已装 makensis 的本地 Linux 构建镜像。桌面测试需在没有托盘实例且 8791 端口空闲的测试机上运行，使用临时数据。还应实测安装、运行中升级拦截、覆盖安装及卸载。
+
+Windows 更新清单与 Docker 更新清单使用同一把 Ed25519 密钥，附件名各自独立。先确认最终安装包，再使用仓库外的私钥为 Windows 清单签名。`$keyPath` 指向已有私钥。若打包后另做了 Authenticode 签名，需要按最终 EXE 重新计算字节数和 SHA-256。更新清单签名与 Windows 发布者签名各自独立。
+
+```powershell
+$unsigned = Join-Path $build 'unsigned-update-windows-x64.json'
+$manifest = Get-Content -LiteralPath $unsigned -Raw -Encoding UTF8 | ConvertFrom-Json
+$exe = Get-Item -LiteralPath (Join-Path $build $manifest.asset)
+if ($exe.Length -ne $manifest.bytes -or (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash -ne $manifest.sha256) {
+    throw 'Installer changed after packaging'
+}
+& "$build\payload\node.exe" scripts/sign-update.mjs $unsigned $keyPath "$build\update-windows-x64.json"
+if ($LASTEXITCODE) { throw 'Signing failed' }
+```
+
+把 `SalmonReview-v<版本>-windows-x64-setup.exe` 与 `update-windows-x64.json` 加入对应 `v<版本>` 的同一个草稿。删除所有 unsigned 清单后，重新计算所有附件的 SHA256SUMS.txt。不要上传构建目录或私钥。Windows 客户端只接受比自身更新的正式版，要求清单中的仓库、平台、数据格式、版本号、文件名、长度和 SHA-256 全部匹配。
 
 私钥在维护者机器的仓库外目录保存，用 `scripts/init-update-key.mjs <私钥目录>` 初始化；公钥 `server/updater/public-key.pem` 随源码和镜像发布。私钥不得提交、打包、放入镜像或发给玩家。安全备份此密钥，丢失后的信任迁移需要重新安装完整包。
 
@@ -65,7 +84,7 @@ python scripts/package-release.py --platform linux/arm64 --sources <已校验的
 
 签名用于限定可信发布者，不替代测试。实际测试命令：`npm run check`、两种架构容器内 `node --test tests/*.test.js`、`tests/installer.Tests.ps1`（PowerShell 5.1 / 7）、`node --test tests/macos-installer.test.js`（Mac）、`tests/run-bundle-docker.ps1`。容器运行单元测试时同时把源码 `tests/` 和 `release/` 只读挂载到 `/app/tests`、`/app/release`。最后一项创建专用 `salmon-bundle-test` 项目，验证真实容器替换、数据保留及中断恢复；仅清理该测试项目。发布前还需在真实 Intel / M 系列 Mac 验证下载后首次启动、登录同步、导出及更新数据保留。
 
-**分发材料：** `splatnet3-types` 已替换为带来源记录的本地模块，`tr46` 的 MIT 正文及版权声明已补齐。打包前运行 `scripts/collect-release-sources.py --image salmon-review:0.5.1 --output <仓库外目录>`；系统、Node 和原生库版本必须与源码锁定清单一致，文件缺失或哈希不符时停止打包。字体行为保持不变，第三方权利和源码重建说明见 `THIRD_PARTY_NOTICES.md` 与 `licenses/SOURCE-BUILD.md`。
+**分发材料：** `splatnet3-types` 已替换为带来源记录的本地模块，`tr46` 的 MIT 正文及版权声明已补齐。打包前运行 `scripts/collect-release-sources.py --image salmon-review:0.6.0 --output <仓库外目录>`；系统、Node 和原生库版本必须与源码锁定清单一致，文件缺失或哈希不符时停止打包。字体行为保持不变，第三方权利和源码重建说明见 `THIRD_PARTY_NOTICES.md` 与 `licenses/SOURCE-BUILD.md`。
 
 GitHub Actions 在两种架构的原生 Linux runner 上构建，合并后只上传草稿附件，不持有更新签名私钥，也不自动公开仓库或发布草稿。不带私钥打包时生成 `unsigned-update.json` 和 `unsigned-update-arm64.json` 供本地签署：使用 `node scripts/sign-update.mjs <unsigned文件> <私钥文件> <对应update文件>`，然后重新生成总校验和。没有对应架构签名清单的版本不会被该架构的网页列为可安装更新。
 

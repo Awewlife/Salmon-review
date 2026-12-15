@@ -20,8 +20,10 @@ staticFiles.set('/LICENSE',path.join(root,'../LICENSE'));
 for(const name of ['MPLUSRounded1c-ExtraBold.ttf','OFL.txt','INKLING-NOTICE.txt'])staticFiles.set('/fonts/'+name,path.join(root,'../dist/fonts',name));
 const imageType=body=>body.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':body[0]===255&&body[1]===216&&body[2]===255?'image/jpeg':body.toString('ascii',0,4)==='RIFF'&&body.toString('ascii',8,12)==='WEBP'?'image/webp':null;
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8'};
-export async function createApp({directory=process.env.DATA_DIR??path.join(root,'../data'),runner=workerCall,accountOptions}={}){
+export async function createApp({directory=process.env.DATA_DIR??path.join(root,'../data'),runner=workerCall,accountOptions,desktopFactory}={}){
   const store=new Store(directory),account=new CliAccount(directory,accountOptions),tasks=new Tasks(store,account,runner);
+  let pendingWrites=0;
+  const desktop=desktopFactory?.({store,tasks,account,writesPending:()=>pendingWrites>0});
   if(process.env.SALMON_UPDATE_TRIAL==='1'){
     let installed=null;try{installed=JSON.parse(await readFile(updateDirectory+'/installed.json','utf8'))}catch{}
     tasks.updateLocked=installed?.version!==version;
@@ -55,6 +57,7 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
     })();assetJobs.set(id,task);try{return await task}finally{assetJobs.delete(id)}
   }
   const server=http.createServer(async(req,res)=>{
+    let writing=false;
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net/gh/frozenpandaman/frozenpandaman.github.io@70f9b936a841672da15d1342ad99db63d3c50229/Inkling_v2.otf; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try{
@@ -75,6 +78,16 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
       const mutation=req.method!=='GET'&&req.method!=='HEAD';
       if(mutation){const value=Buffer.from(String(req.headers['x-salmon-csrf']??'')),expected=Buffer.from(csrf);if(value.length!==expected.length||!timingSafeEqual(value,expected))return send(res,403,publicError(new Error('forbidden')))}
       if(mutation&&tasks.updateLocked)return send(res,409,{code:'busy',message:'正在更新程序，请等待页面自动重新连接。'});
+      if(desktop){
+        if(req.method==='GET'&&url.pathname==='/api/update/status')return send(res,200,desktop.request('status'));
+        if(req.method==='POST'&&/^\/api\/update\/(check|install|cancel-install|preferences)$/.test(url.pathname)){
+          const action=url.pathname.split('/').at(-1);
+          const body=await readBody(req);
+          if(tasks.updateLocked)throw Error('busy');
+          return send(res,202,desktop.request(action,body??{}));
+        }
+        if(mutation){writing=true;pendingWrites++}
+      }
       if(req.method==='GET'&&url.pathname==='/api/update/status')return send(res,200,await updaterRequest('status'));
       if(req.method==='POST'&&url.pathname==='/api/update/authorize'){
         const body=await readBody(req);
@@ -89,7 +102,7 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
         if(typeof body.version!=='string'||!/^\d+\.\d+\.\d+$/.test(body.version))return send(res,400,{message:'版本号无效。'});
         return send(res,202,await updaterRequest('install',{version:body.version}));
       }
-      if(req.method==='GET'&&url.pathname==='/api/diagnostics')return send(res,200,await readDiagnostics(store,{updaterConfigured:!!updateDirectory}));
+      if(req.method==='GET'&&url.pathname==='/api/diagnostics')return send(res,200,await readDiagnostics(store,{updaterConfigured:!!desktop||!!updateDirectory}));
       if(req.method==='GET'&&url.pathname==='/api/status')return send(res,200,state());
       if(req.method==='GET'&&url.pathname==='/api/career')return send(res,200,store.career());
       if(req.method==='POST'&&url.pathname==='/api/career/refresh'){try{return send(res,200,await tasks.refreshCareer())}catch(error){const e=publicError(error);if(e.code==='upstream')e.message='官方生涯纪录获取失败，请稍后重试；已有战绩和纪录仍保留。';return send(res,e.code==='busy'?409:400,e)}}
@@ -100,7 +113,12 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
       }
       if(req.method==='GET'&&url.pathname==='/salmonid-aliases.js'){
         // Read on each page load so edits to the mounted plain text file take effect on refresh.
-        const text=await readFile(path.join(root,'../dist/salmonid-aliases.txt'),'utf8');
+        const bundled=path.join(root,'../dist/salmonid-aliases.txt');
+        // A personal desktop dictionary lives outside the replaceable app.
+        const text=desktop?await readFile(path.join(directory,'salmonid-aliases.txt'),'utf8').catch(error=>{
+          if(error.code!=='ENOENT')throw error;
+          return readFile(bundled,'utf8');
+        }):await readFile(bundled,'utf8');
         res.writeHead(200,{'Content-Type':types['.js']});
         return res.end('window.SalmonidAliasText = '+JSON.stringify(text).replace(/</g,'\\u003c')+';');
       }
@@ -132,9 +150,18 @@ export async function createApp({directory=process.env.DATA_DIR??path.join(root,
       if(file&&req.method==='GET'){res.writeHead(200,{'Content-Type':types[path.extname(file)]??'text/plain; charset=utf-8'});return res.end(await readFile(file))}
       send(res,404,{message:'Not found'});
     }catch(error){const e=publicError(error);send(res,e.code==='busy'?409:e.code==='internal'||e.code==='disk'?500:400,e)}
+    finally{if(writing)pendingWrites--}
   });
   server.requestTimeout=120000;server.headersTimeout=15000;tasks.schedule();
-  return {server,store,account,tasks,close:async()=>{tasks.stop();await account.cancel();await new Promise(resolve=>server.close(resolve));if(tasks.completion)await tasks.completion.catch(()=>{});store.close()}};
+  return {server,store,account,tasks,desktop,close:async()=>{
+    tasks.stop();
+    const drained=new Promise(resolve=>server.close(resolve));
+    await desktop?.close();
+    await account.cancel();
+    await drained;
+    if(tasks.completion)await tasks.completion.catch(()=>{});
+    store.close();
+  }};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const app=await createApp(),port=Number(process.env.PORT??8787);app.server.listen(port,process.env.BIND_ADDRESS??'127.0.0.1',()=>console.log(`Salmon Review listening on port ${port}`));

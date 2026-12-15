@@ -6,13 +6,13 @@
   const version=v=>typeof v==='string'&&/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$/.test(v)&&v.length<50?v:null;
   const stamp=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v)&&Number.isFinite(Date.parse(v))?v:null;
   const errors=['auth_required','upstream_disabled','rate_limited','network','upstream','interrupted','busy','cooldown','forbidden','internal','disk','account_mismatch'];
-  const phases=['idle','checking','available','verifying','downloading','loading','handoff','updating_updater','backing_up','restarting','success','failed','blocked','rolling_back','cancelled','cancelling'];
+  const phases=['idle','checking','available','verifying','downloading','loading','handoff','updating_updater','backing_up','restarting','success','failed','blocked','rolling_back','cancelled','cancelling','current','waiting','installing'];
   const reasons={auth_required:'需要重新连接账号',upstream_disabled:'登录服务暂不接受认证',rate_limited:'请求受限，请遵守等待时间',network:'上次任务遇到网络错误',upstream:'在线服务响应异常或需要更新程序',interrupted:'上次任务中断',disk:'磁盘空间或访问权限异常',account_mismatch:'账号与本地战绩不一致',unknown:'原因未提供或未识别',timeout:'请求超时',cancelled:'已取消',invalid_response:'返回格式异常',http_error:'接口返回错误',database_read_failed:'数据库读取失败',unavailable:'不可用'};
   const updateReasons=[['auth_required','仓库尚未公开或需要访问权限，可连接自己的 GitHub 凭据后重试。'],['auth_invalid','GitHub 凭据已失效或格式不正确，请重新连接。'],['access_denied','无法访问发行版。若仓库尚未公开，请确认账号拥有仓库读取权限；也可稍后重试。'],['download_failed','下载未完成，旧版继续运行；请检查网络后重试。'],['invalid_manifest','此更新与当前安装方式不兼容，请下载完整安装包。'],['busy','正在同步、导入或登录，请完成后重试更新。'],['disk_space','磁盘空间不足，已停止更新。'],['invalid_signature','更新签名校验失败，已拒绝安装。'],['invalid_download','下载文件校验失败，旧版继续运行。'],['backup_failed','数据备份未完成，已停止更新。'],['unhealthy','新版启动或数据检查未通过。'],['release_limited','下载源暂时限制请求，请稍后重试。'],['release_missing','目前还没有带网页更新附件的可用版本。'],['project_mismatch','无法确认原有项目和数据卷，已停止更新。'],['recovery_failed','自动恢复未完成。已保留旧容器和备份，请勿删除数据卷；请查看 Docker 中更新组件日志并联系维护者。']];
   const safeStatus=v=>{
     if(!v||!version(v.version)||!Number.isFinite(v.records)||!v.sync)throw new Error('invalid_response');
     const s=v.sync,r=s.last;
-    return {version:version(v.version),records:number(v.records),connected:bool(v.connected),lastImport:stamp(v.lastImport),sync:{active:bool(s.active),autoMinutes:number(s.autoMinutes),paused:s.paused?choice(s.paused,errors):null,lastSuccess:stamp(s.lastSuccess),nextAttempt:number(s.nextAttempt),manualNextAttempt:number(s.manualNextAttempt),rateLimitedUntil:number(s.rateLimitedUntil),last:r?{state:choice(r.state,['running','success','failed','interrupted']),started:stamp(r.started),finished:stamp(r.finished),done:number(r.done),total:number(r.total),added:number(r.added),error:r.error?choice(r.error,errors):null}:null}};
+    return {version:version(v.version),records:number(v.records),connected:bool(v.connected),lastImport:stamp(v.lastImport),sync:{active:bool(s.active),autoMinutes:number(s.autoMinutes),paused:s.paused?choice(s.paused,errors):null,lastSuccess:stamp(s.lastSuccess),automaticAt:number(s.automaticAt),nextAttempt:number(s.nextAttempt),manualNextAttempt:number(s.manualNextAttempt),rateLimitedUntil:number(s.rateLimitedUntil),last:r?{state:choice(r.state,['running','success','failed','interrupted']),started:stamp(r.started),finished:stamp(r.finished),done:number(r.done),total:number(r.total),added:number(r.added),renewalFailed:bool(r.renewalFailed),error:r.error?choice(r.error,errors):null}:null}};
   };
   const safeServer=v=>{
     if(!v?.runtime||!v.database||!v.storage)throw new Error('invalid_response');
@@ -27,7 +27,9 @@
   };
   const safeUpdate=v=>{
     if(!v||typeof v.enabled!=='boolean')throw new Error('invalid_response');
-    const reason=updateReasons.find(([,text])=>typeof v.message==='string'&&v.message.startsWith(text))?.[0]??(v.phase==='failed'||v.phase==='blocked'?'unknown':null);
+    const desktopReasons={network:'download_failed',disk:'disk_space',install:'unhealthy',verification:'invalid_signature'};
+    const reason=v.desktop&&Object.hasOwn(desktopReasons,v.failure)?desktopReasons[v.failure]:
+      updateReasons.find(([,text])=>typeof v.message==='string'&&v.message.startsWith(text))?.[0]??(v.phase==='failed'||v.phase==='blocked'?'unknown':null);
     return {enabled:v.enabled,phase:choice(v.phase,phases),busy:bool(v.busy),current:version(v.current),latest:version(v.latest),available:bool(v.available),progress:number(v.progress),updated:number(v.updated),checked:number(v.checked),reason,connected:bool(v.auth?.connected),authRequired:bool(v.auth?.required),canCancel:bool(v.canCancel),cleanupPending:bool(v.cleanup?.pending)};
   };
   const specs=[{id:'service',name:'本地服务与同步状态',url:'/api/status',timeout:5000,sanitize:safeStatus},{id:'storage',name:'数据库与存储',url:'/api/diagnostics',timeout:8000,sanitize:safeServer},{id:'data',name:'战绩读取与格式校验',url:'/api/data',timeout:30000,sanitize:safeData},{id:'update',name:'本地更新组件',url:'/api/update/status',timeout:8000,sanitize:safeUpdate}];
@@ -36,7 +38,7 @@
     return {family:match?(match[1]==='Edg'?'Edge':/^\d+$/.test(match[1])?'Safari':match[1]):'unknown',major:match?Number(/^\d+$/.test(match[1])?match[1]:match[2]):null,os:/Windows/.test(ua)?'Windows':/Android/.test(ua)?'Android':/iPhone|iPad/.test(ua)?'iOS':/Macintosh/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'unknown'};
   };
   function assess(id,d){
-    if(id==='service')return !d.connected||d.sync.paused||['failed','interrupted'].includes(d.sync.last?.state)?'warning':'ok';
+    if(id==='service')return !d.connected||d.sync.paused||d.sync.last?.renewalFailed||['failed','interrupted'].includes(d.sync.last?.state)?'warning':'ok';
     if(id==='storage')return d.database.ok!==true||d.storage.permissions===false?'failed':d.storage.freeBytes===null||d.storage.freeBytes<1024**3||d.storage.permissions===null?'warning':'ok';
     if(id==='update')return !d.enabled||d.authRequired||d.reason||d.cleanupPending?'warning':'ok';
     return 'ok';
@@ -70,14 +72,14 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'无记录';
   const size=n=>n===null?'未知':n>=1024**3?(n/1024**3).toFixed(1)+' GiB':(n/1024**2).toFixed(1)+' MiB';
-  const phaseNames={idle:'空闲',checking:'检查版本',available:'有新版',verifying:'校验签名',downloading:'下载',loading:'导入镜像',handoff:'交接更新助手',updating_updater:'更新组件',backing_up:'备份数据',restarting:'启动新版',success:'完成',failed:'失败',blocked:'恢复受阻',rolling_back:'恢复旧版',cancelled:'已取消',cancelling:'取消中',unknown:'未提供'};
+  const phaseNames={idle:'空闲',checking:'检查版本',available:'有新版',current:'已是最新版本',waiting:'等待空闲',installing:'正在安装',verifying:'校验签名',downloading:'下载',loading:'导入镜像',handoff:'交接更新助手',updating_updater:'更新组件',backing_up:'备份数据',restarting:'启动新版',success:'完成',failed:'失败',blocked:'恢复受阻',rolling_back:'恢复旧版',cancelled:'已取消',cancelling:'取消中',unknown:'未提供'};
   function detail(c){
     if(c.status==='running')return '正在读取，请稍候…';
     if(c.code)return `${reasons[c.code]??(c.code==='service_unavailable'?'本地服务未响应，跳过战绩读取':'检查未完成')}${c.httpStatus?'（HTTP '+c.httpStatus+'）':''}。`;
     const d=c.details;if(!d)return '';
     if(c.id==='service'){
       const s=d.sync,r=s.last,elapsed=r?.started?Math.max(0,((r.finished?Date.parse(r.finished):Date.now())-Date.parse(r.started))/1000):null;
-      return `版本 ${d.version} · 已保存 ${d.records} 场 · ${d.connected?'已保存账号连接':'未连接账号'}。${s.active?'同步进行中':'当前未在同步'}${r?`；最近任务 ${{running:'进行中',success:'完成',failed:'失败',interrupted:'中断',unknown:'未知'}[r.state]}，${r.done??0}/${r.total??0}，耗时 ${elapsed===null?'未知':elapsed.toFixed(1)+' 秒'}`:''}。${r?.error?'最近失败原因：'+(reasons[r.error]??r.error)+'。':''}${s.paused?'自动同步暂停：'+(reasons[s.paused]??s.paused)+'。':''}上次成功：${date(s.lastSuccess)}。${s.manualNextAttempt>Date.now()?'手动重试时间：'+date(s.manualNextAttempt)+'。':''}本次检查未验证登录是否仍有效。`;
+      return `版本 ${d.version} · 已保存 ${d.records} 场 · ${d.connected?'已保存账号连接':'未连接账号'}。${s.active?'同步进行中':'当前未在同步'}${r?`；最近任务 ${{running:'进行中',success:'完成',failed:'失败',interrupted:'中断',unknown:'未知'}[r.state]}，${r.done??0}/${r.total??0}，耗时 ${elapsed===null?'未知':elapsed.toFixed(1)+' 秒'}`:''}。${r?.renewalFailed?'战绩已保存。登录续期暂未完成，下次同步时会重试。':''}${r?.error?'最近失败原因：'+(reasons[r.error]??r.error)+'。':''}${s.paused?'自动同步暂停：'+(reasons[s.paused]??s.paused)+'。':''}上次成功：${date(s.lastSuccess)}。${s.manualNextAttempt>Date.now()?'手动重试时间：'+date(s.manualNextAttempt)+'。':''}本次检查未验证登录是否仍有效。`;
     }
     if(c.id==='storage')return `数据库读取${d.database.ok?'正常':'失败'}（${d.database.elapsedMs??'未知'} ms），数据库 ${size(d.storage.databaseBytes)}，数据卷可用 ${size(d.storage.freeBytes)}。读写权限${d.storage.permissions===true?'检查通过':d.storage.permissions===false?'检查失败':'未知'}${d.storage.permissionCode?'（'+d.storage.permissionCode+'）':''}。权限检查未实际写入；可用空间属于容器所在文件系统。`;
     if(c.id==='data')return `读取并校验完成：${d.jobs} 场可统计、${d.shifts} 期排班、${d.excluded??'未知'} 条未纳入统计。${c.elapsedMs>3000?'读取超过 3 秒，可重试比较耗时。':''}诊断不会替换当前显示的战绩。`;

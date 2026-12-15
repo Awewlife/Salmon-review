@@ -67,6 +67,22 @@ test('retrying callback clears its old error before validation finishes, and suc
   assert.equal(p.get('auth-message').previousElementSibling,p.get('disconnect-account'));
   assert.match(p.get('auth-message').textContent,/网络暂时不可用/);
 });
+test('overview shows actual sync schedule, outstanding jobs and pause reason without opening settings',async()=>{
+  const p=await page({connected:true,open:false}),next=Date.now()+15*60000;
+  Object.assign(p.status.sync,{autoMinutes:120,automaticAt:next,last:{id:1,state:'success'}});
+  await p.poll();
+  assert.match(p.get('sync-last').textContent,/下次自动同步/);
+  p.status.sync.last={id:2,state:'failed',error:'network',total:10,done:8,added:3};
+  await p.poll();
+  assert.match(p.get('sync-status').textContent,/网络暂时不可用.*已新增 3 场，剩余 2 场/);
+  assert.ok(p.get('sync-last').textContent.endsWith('自动同步最早重试：'+new Date(next).toLocaleString('zh-CN',{hour12:false})));
+  Object.assign(p.status.sync,{paused:'upstream',automaticAt:null});
+  await p.poll();
+  assert.match(p.get('sync-status').textContent,/自动同步已暂停.*在线服务响应异常/);
+  assert.doesNotMatch(p.get('sync-last').textContent,/重试|下次自动同步/);
+  await p.get('quick-connect').onclick();
+  assert.ok(p.get('diagnosis-opened'));
+});
 test('disconnected shortcut opens the dialog at the account section without starting authentication',async()=>{
   const p=await page({open:false});let calls=0;p.setTransport(async()=>{calls++;return {}});
   assert.equal(p.get('quick-connect').hidden,false);assert.equal(p.get('quick-sync').disabled,true);
@@ -128,6 +144,22 @@ test('manual button uses five-second deadline instead of automatic backoff and e
   await p.poll();assert.equal(p.get('quick-sync').disabled,true);assert.match(p.get('quick-sync').textContent,/5 秒后可重试/);
   p.clockTick(4000);assert.equal(p.get('quick-sync').disabled,true);assert.match(p.get('quick-sync').textContent,/1 秒后可重试/);
   p.clockTick(1000);assert.equal(p.get('quick-sync').disabled,false);assert.equal(p.get('quick-sync').textContent,'立即同步');
+});
+
+test('saved jobs with a renewal warning are distinct from a failed sync and show the actual retry time',async()=>{
+  const p=await page({connected:true});
+  p.status.sync.last={id:1,state:'running'};p.status.sync.active=true;await p.poll();
+  p.status.sync.active=false;p.status.sync.last={id:1,state:'success',added:2,renewalFailed:true};await p.poll();
+  assert.match(p.get('sync-feedback').textContent,/战绩已保存，新增 2 场。登录续期/);
+  assert.equal(p.get('sync-feedback').classes.has('error'),false);
+  assert.match(p.get('sync-details').textContent,/续期暂未完成/);
+  p.status.sync.last={id:2,state:'failed',error:'network',finished:new Date().toISOString()};
+  p.status.sync.autoMinutes=120;p.status.sync.automaticAt=Date.now()+300000;await p.poll();
+  assert.doesNotMatch(p.get('sync-details').textContent,/续期暂未完成|同时遵循所选同步间隔/);
+  assert.match(p.get('sync-details').textContent,/自动同步最早重试/);
+  assert.equal(p.get('sync-feedback').classes.has('error'),true);
+  p.status.sync.automaticAt=null;p.status.sync.autoMinutes=0;await p.poll();
+  assert.doesNotMatch(p.get('sync-details').textContent,/自动同步最早重试/);
 });
 
 test('rate limit keeps manual controls disabled and expired credentials offer direct reconnection',async()=>{

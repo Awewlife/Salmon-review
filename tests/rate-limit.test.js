@@ -56,11 +56,15 @@ test('real Nintendo Account limiter uses its shorter fifteen-minute window',asyn
 
 test('actual nxapi CLI error reporting passes a sanitized deadline without resetting to an hour',async t=>{
   const dir=mkdtempSync(path.join(os.tmpdir(),'salmon-retry-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  for(const mode of ['local','http']){
+  for(const mode of ['local','http','unavailable']){
     const before=Date.now(),child=launchProfile(dir,fileURLToPath(new URL('./retry-cli-fixture.mjs',import.meta.url)),[mode]);
     let stderr='';child.stderr.on('data',c=>stderr+=c);child.stdout.resume();child.stdin.end();
     const code=await new Promise((resolve,reject)=>{child.on('close',resolve);child.on('error',reject)});
     assert.equal(code,1,stderr);const error=cliError(stderr);
+    if(mode==='unavailable'){
+      assert.equal(error.message,'network');assert.equal(error.renewalFailed,undefined);
+      assert(!JSON.stringify(error).includes('SECRET'));continue;
+    }
     assert.equal(error.message,'rate_limited');assert.equal(error.retrySource,mode==='local'?'nxapi':'upstream');
     const duration=mode==='local'?300001:42000;
     assert(error.retryAt>=before+duration&&error.retryAt<=Date.now()+duration);

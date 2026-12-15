@@ -284,15 +284,19 @@ window.SalmonSearchEngine = (() => {
     boss: ALIASES.bosses, king: ALIASES.kings, stage: ALIASES.stages
   };
 
-  const QUICK_QUERIES = Object.freeze([
-    '我杀怪最多的是哪一场',
-    '个人单场搬蛋纪录',
-    '杀垫肩飞鱼最多的一场',
-    '我在漂浮落难船的胜率是多少',
-    '本期搬蛋前3场',
-    '倒地最少的是哪一场',
-    '和我一起次数最多的队友是谁'
-  ]);
+  function presetQuestions({boss = '垫肩飞鱼', stage = '漂浮落难船', hasShift = true} = {}) {
+    return [
+      '我杀怪最多的是哪一场',
+      '个人单场搬蛋纪录',
+      `杀${boss}最多的一场`,
+      '杀铁球鱼最多的一场',
+      `我在${stage}的胜率是多少`,
+      hasShift ? '本期搬蛋前3场' : '搬蛋前3场',
+      '这期出了多少金鳞片',
+      '和我一起次数最多的队友是谁'
+    ];
+  }
+  const QUICK_QUERIES = Object.freeze(presetQuestions());
 
   // Match the score chart, including when the parser runs without the UI.
   const { rankStep = 100, maxLegendScore = 999 } = window.SalmonGradeChart ?? {};
@@ -848,6 +852,7 @@ window.SalmonSearchEngine = (() => {
     if (f.kingClear === true) tags.push('头目结果：已击倒');
     else if (f.kingClear === false) tags.push('头目结果：未击倒');
     if (f.teammate) tags.push(`队友：${s.player ? playerLabel(s.player) : f.teammate}`);
+    if (s.subject === 'me' && s.operation === 'profile') tags.push('统计对象为本人');
     if (s.subject === 'teammate') tags.push('统计对象为队友');
     if (s.subject === 'compare') tags.push('我与队友同场对比');
     if (f.event) tags.push(`事件：${f.event}`);
@@ -873,32 +878,27 @@ window.SalmonSearchEngine = (() => {
       sum: '方式：合计',
       avg: '方式：平均值',
       count: '方式：计数',
-      teammates: '方式：同场次数',
+      teammates: `方式：同场次数前 ${s.limit ?? DEFAULT_SPEC.limit} 名`,
       profile: '方式：平均值',
       win_rate: f.king ? '方式：头目击倒率' : '方式：通过率',
       list: '方式：对局列表'
     };
-    if (s.operation && opLabels[s.operation]) tags.push(opLabels[s.operation]);
+    if (s.teammateOrder) {
+      tags.push(s.teammateMetric === 'eggs' ? '按队友统计场均搬蛋' : s.teammateMetric === 'kills' ? '按队友统计场均击杀'
+        : f.king ? '按队友统计头目击倒率' : '按队友统计通过率');
+      tags.push(s.teammateOrder === 'asc' ? opLabels.bottom : opLabels.top);
+    } else if (s.operation && opLabels[s.operation]) tags.push(opLabels[s.operation]);
     return tags;
   }
 
   function quickQueries(data, currentShiftId) {
-    const result = [...QUICK_QUERIES];
     const {stageCounts, bossCounts, hasFlyfish} = vocabulary(data);
-
-    if (stageCounts.size > 0) {
-      const topStage = [...stageCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
-      result[3] = `我在${topStage}的胜率是多少`;
-    }
-    if (!hasFlyfish && bossCounts.size > 0) {
-      const topBoss = [...bossCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
-      result[2] = `杀${topBoss}最多的一场`;
-    }
-    const shiftId = currentShiftId ?? data?.shifts?.[0]?.id ?? null;
-    if (!shiftId) {
-      result[4] = '搬蛋前3场';
-    }
-    return result;
+    const byFrequency = (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]);
+    const stage = [...stageCounts].sort(byFrequency)[0]?.[0];
+    // Big Shot already has a dedicated chip, including in localized archives.
+    const boss = hasFlyfish ? undefined : [...bossCounts].sort(byFrequency)
+      .find(([name]) => !matchesEntity(name, '铁球鱼', ALIASES.bosses))?.[0];
+    return presetQuestions({boss, stage, hasShift: Boolean(currentShiftId ?? data?.shifts?.[0]?.id)});
   }
 
   const currentShiftCue = /当前排班|當前排班|目前排班|本次排班|本排班|这个排班|這個排班|(?:这一期|這一期|本期|当期|當期|这期|這期)(?:的?排班)?|本轮|今シフト|このシフト|現在のシフト|(?:current|this)\s*shift/;
@@ -1109,8 +1109,20 @@ window.SalmonSearchEngine = (() => {
     return 'teammate';
   }
 
+  const rateCue = /胜率|勝率|通过率|通過率|通关率|通關率|过关率|成功率|击倒率|讨伐率|クリア率|討伐率|(?:win|clear|defeat)\s*rate/;
+
   function playerRanking(text) {
     if (text.includes('@')) return false;
+    if (/(?:场均|場均|平均)/.test(text) && /搬蛋|交蛋|金蛋|击杀|擊殺|杀怪/.test(text)
+      && !/协助|協助|对比|比較|比较/.test(text)
+      && /队友|隊友|搭档|搭檔|谁|誰/.test(text)
+      && /哪(?:一)?[个個位些名]|谁的|誰的|最[高低多少]|排行|排名|榜|前\s*[\d一二三四五六七八九十]|倒数|(?:队友|隊友)的?(?:场均|場均|平均)/.test(text)) return true;
+    if (rateCue.test(text)) {
+      if (/谁|誰|哪(?:一)?(?:个|個|位|些|名)\s*(?:队友|隊友|搭档|搭檔)/.test(text)) return true;
+      if (!/队友|隊友|搭档|搭檔|teammates?\b|仲間/.test(text)) return false;
+      return /最高|最低|最好|最差|排行|排名|前\s*[\d一二三四五六七八九十]|倒数|上位|下位|\b(?:highest|lowest|top|bottom)\b/.test(text)
+        || /(?:队友|隊友|搭档|搭檔)(?:的)?\s*$/.test(text.split(rateCue)[0]);
+    }
     if (/與我一起次數最多的隊友|most frequent teammate|一番多く一緒に/.test(text)) return true;
     if (!/队友|谁|搭档/.test(text)) return false;
     if (/队友(?:排行|排名)|(?:次数|场次|局数|场数)最多的队友/.test(text)) return true;
@@ -1128,12 +1140,16 @@ window.SalmonSearchEngine = (() => {
 
     let norm = normalize(spec.raw);
     let remaining = norm;
+    const ranking = playerRanking(norm);
+    const rankFilters = [];
     const matched = [];
     const mark = (start, end, label) => {
       remaining = consumeSpan(remaining, start, end);
       // Keep the exact ranges so picking a replacement shift can remove
       // just the old scope, preserving mentions and the rest of the question.
       if (label?.startsWith('scope:')) (spec.scopeSpans ??= []).push([start,end]);
+      // Drill-down should keep the filters but replace the ranking operation.
+      if (ranking && label && !/^(?:op|metric):/.test(label)) rankFilters.push(norm.slice(start,end));
       if (label) matched.push(label);
     };
     const matchRegex = (re, labelFn) => {
@@ -1146,7 +1162,6 @@ window.SalmonSearchEngine = (() => {
     };
 
     const dyn = vocabulary(data);
-    const ranking = playerRanking(norm);
     const selectPlayer = hit => {
       const choices = hit.choices.map(playerInfo);
       if (choices.length > 1) {
@@ -1299,7 +1314,6 @@ window.SalmonSearchEngine = (() => {
     }
     // A rate needs both outcomes. A defeat verb attached to a Boss Salmonid
     // (e.g. 打横纲时击倒高塔鱼最多) is a metric, not the result of the King battle.
-    const rateCue = /胜率|勝率|通过率|通過率|通关率|过关率|成功率|击倒率|讨伐率|クリア率|討伐率|(?:win|clear|defeat)\s*rate/;
     if (kingHit && !rateCue.test(remaining)) {
       const outcomes = /(未能击倒|未击倒|没击倒|没打过|没打死|没打赢|讨伐失败|打输|未通过|失败|输了|failed|fail)|讨伐成功|击倒|打倒|打败|打赢|赢了|讨伐|战胜|clear|defeat/g;
       for (const m of remaining.matchAll(outcomes)) {
@@ -1357,14 +1371,25 @@ window.SalmonSearchEngine = (() => {
       }
     }
 
-    // 12. Unprefixed teammates (length >= 2, non-stopword)
-    if (!mention && !ranking && !spec.problem) {
+    // 12. Match the whole request after scope/filter removal. A specific
+    // metric such as 我的场均搬蛋 must still reach the metric parser.
+    const request = remaining.replace(/\s+/g,'').replace(/[?。!]+$/, '');
+    const selfProfile = !mention && !ranking && !spec.problem && (
+      (!hasAnyFilter(spec.filters) && /^(?:我|me|自分)$/.test(request)) ||
+      /^(?:我(?:在|使用|用)?的?(?:[场場]均|平均)(?:数据|數據|表现|表現)?|我的(?:数据|數據)|myaverages|自分の平均データ)$/.test(request)
+    );
+    if (selfProfile) {
+      spec.operation = 'profile';
+      matched.push('op:profile');
+    } else if (!mention && !ranking && !spec.problem) {
+      // Unprefixed teammates (length >= 2, non-stopword)
       const hit = namedPlayer(remaining, dyn.people, false);
       if (hit) selectPlayer(hit);
       else {
         const raw = remaining.trim();
         const prefix = raw.match(/^(\S{1,30})的(?:场均|平均|合计|总)(?:搬蛋|击杀|救援|倒地|红蛋|助攻|被救)/)?.[1];
-        if (/(?:和|跟|与|與)\s*.+?(?:一起|组队|同场|谁|对比)|(?<!救)队友\s*[^的\s]|^(?:我)?(?:和|跟|与|與).+?(?:胜率|几场|多少场|搬蛋|击杀)|对比我和/.test(raw) ||
+        if (/(?:和|跟|与|與)\s*.+?(?:一起|组队|同场|谁|对比)|(?<!救)队友\s*[^的\s]|^(?:我)?(?:和|跟|与|與).+?(?:几场|多少场|搬蛋|击杀)|对比我和/.test(raw) ||
+            (rateCue.test(raw) && /^(?:我)?(?:和|跟|与|與)\s*\S+/.test(raw.split(rateCue,1)[0])) ||
             (prefix && !TEAMMATE_STOPWORDS.has(prefix) && !/我|全队|团队|打工|通过|失败|所有|排班|成功|翻车|用|本次|这次/.test(prefix))) {
           spec.problem = 'unknown_teammate';
         }
@@ -1373,7 +1398,8 @@ window.SalmonSearchEngine = (() => {
 
     // 13. Primary operations (win_rate, top, bottom, avg) BEFORE outcome so "胜率"/"通过率" don't set outcome
     let explicitOp = false;
-    if (matchRegex(rateCue, m => 'op:win_rate:' + m[0])) {
+    const rate = matchRegex(rateCue, m => 'op:win_rate:' + m[0]);
+    if (rate && !ranking) {
       spec.operation = 'win_rate';
       explicitOp = true;
     }
@@ -1435,21 +1461,22 @@ window.SalmonSearchEngine = (() => {
     const hasMaxCue = /(?:最多|最高|最大|纪录|最好|峰值|之最|最高值|最好成绩|\bmax\b|\bmaximum\b|\bhighest\b|\bmost\b|\brecord\b|\bbest\b)/.test(remaining);
     const hasListCue = /记录|記錄|記録|列表|场次|場次|哪些局|哪些场|\brecords\b/.test(remaining) || /历史记录/.test(norm);
     const hasMinCue = /(?:最少|最低|最小|最差|最惨|最低值|\bmin\b|\bminimum\b|\blowest\b|\bleast\b|\bfewest\b)/.test(remaining);
-    const hasSumCue = /(?:合计|总计|总共|一共|累计|总数|总和|共搬|共杀|共获|共得|总(?:击杀|搬蛋|救援|金蛋|红蛋)|\bsum\b|\btotal\b)/.test(remaining);
+    const hasSumCue = /(?:合[计計]|总计|总共|一共|累计|总数|总和|共搬|共杀|共获|共得|总(?:击杀|搬蛋|救援|金蛋|红蛋)|\bsum\b|\btotal\b)/.test(remaining);
     const hasStrictMatchCountCue = /(?:多少场|几场|几局|多少局|打了几|打了多少|场数|局数|场次数量|场次数|遇到.{0,8}(?:几次|多少次)|\bcount\b|how\s+many\s+(?:games|matches|shifts))/.test(remaining);
     const hasAnyCountCue = hasStrictMatchCountCue || /(?:几次|多少次|次数)/.test(remaining);
     const hasHowMuchCue = /(?:多少|几(?:颗|只|片|次|波|点))/.test(remaining);
 
     // 14. Subject (team vs personal)
     const isTeam = /(?:团队|團隊|全队|全隊|队伍|全员|チーム|\bteam\b)/.test(remaining);
+    let asksBossKills = false;
 
     // 15. Metrics (check before outcome so "通过波次" doesn't trigger outcome='clear')
     const setMetric = (key, boss = null) => {
       spec.metric = cloneMetric(key, boss);
     };
 
-    if (spec.operation !== 'win_rate') {
-      if (matchRegex(/(?:金鳞片|金鳞|gold\s*scales?)/, m => `metric:scales.gold:${m[0]}`)) {
+    if (!rate && !selfProfile) {
+      if (matchRegex(/(?:金[鳞鱗]片?|金のウロコ|gold\s*scales?)/, m => `metric:scales.gold:${m[0]}`)) {
         setMetric('scales.gold');
       } else if (matchRegex(/(?:银鳞片|银鳞|silver\s*scales?)/, m => `metric:scales.silver:${m[0]}`)) {
         setMetric('scales.silver');
@@ -1483,6 +1510,7 @@ window.SalmonSearchEngine = (() => {
         if (matchRegex(/(?:出现数量|出现|刷出|刷新|刷了|刷最多|出最多|\bpop\b|\bappeared\b)/, m => `metric:boss.appeared:${m[0]}`)) {
           setMetric('boss.appeared', spec.filters.boss);
         } else if (matchRegex(/(?:杀怪|击杀|擊殺|杀敌|打怪|清怪|击倒|擊倒|打倒|讨伐|討伐数|消灭|干掉|处理|杀|\bkills?\b|\bdefeat\b)/, m => `metric:boss.kill:${m[0]}`)) {
+          asksBossKills = true;
           setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
         } else if (!hasAnyCountCue && !/(?:的局|的场|场次|列表|哪些场|哪些局)/.test(remaining)) {
           setMetric(isTeam ? 'boss.team' : 'boss.me', spec.filters.boss);
@@ -1493,7 +1521,7 @@ window.SalmonSearchEngine = (() => {
     }
 
     // 16. Outcome (if not win_rate and not already set by failedWave)
-    if (spec.operation !== 'win_rate' && !spec.filters.outcome) {
+    if (!rate && !spec.filters.outcome) {
       if (matchRegex(/(?:未通过|没通过|没过|失败|失敗|翻车|翻車|灭队|团灭|输了|\bfail\b|\bfailed\b|\bloss\b|\blose\b)/, m => `outcome:fail:${m[0]}`)) {
         spec.filters.outcome = 'fail';
       } else if (matchRegex(/(?:通过|通关|过关|胜利|赢了|全过|\bclear\b|\bcleared\b|\bwin\b|\bwon\b)/, m => `outcome:clear:${m[0]}`)) {
@@ -1523,7 +1551,7 @@ window.SalmonSearchEngine = (() => {
         spec.operation = 'sum';
         explicitOp = true;
         matched.push('op:sum');
-      } else if (hasAnyCountCue && (!spec.metric || !isSummable || spec.metric.boss)) {
+      } else if (hasAnyCountCue && !asksBossKills && (!spec.metric || !isSummable || spec.metric.boss)) {
         spec.operation = 'count';
         explicitOp = true;
         matched.push('op:count');
@@ -1537,7 +1565,12 @@ window.SalmonSearchEngine = (() => {
         spec.limit = 10;
         matched.push('op:list');
       } else if (spec.metric) {
-        if (hasHowMuchCue && isSummable) {
+        // A named Salmonid plus a kill verb asks for the total unless a
+        // ranking, average, job count, list or single job was requested.
+        if (asksBossKills && !/(?:单场|單場|哪一?[场場局]|一[场場局])/.test(remaining)) {
+          spec.operation = 'sum';
+          matched.push('op:default_sum');
+        } else if (hasHowMuchCue && isSummable) {
           spec.operation = 'sum';
           explicitOp = true;
           matched.push('op:sum');
@@ -1553,7 +1586,20 @@ window.SalmonSearchEngine = (() => {
     }
 
     if (ranking) {
-      spec.limit = spec.operation === 'top' ? spec.limit : 1;
+      const board = ['count','rate','eggs','kills'].includes(options.board) ? options.board :
+        rate ? 'rate' : spec.metric?.key === 'me.eggs' ? 'eggs' : spec.metric?.key === 'me.kills' ? 'kills' : 'count';
+      spec.teammateBoard = board;
+      spec.minSharedJobs = Number.isSafeInteger(options.minSharedJobs) && options.minSharedJobs > 0
+        ? options.minSharedJobs : MIN_TEAMMATE_JOBS;
+      if (board !== 'count') {
+        spec.teammateOrder = spec.operation === 'bottom' || hasMinCue ? 'asc' : 'desc';
+        if (board === 'rate') spec.teammateRate = spec.teammateOrder;
+        else spec.teammateMetric = board;
+      }
+      spec.resolve = board === 'rate'
+        ? {before:[...rankFilters,'和'].join(' '), after:spec.filters.king ? '一起的击倒率' : '一起的通过率'}
+        : {before:[...rankFilters,'我和'].join(' '), after:'对比'};
+      if (!['top','bottom'].includes(spec.operation)) spec.limit = DEFAULT_SPEC.limit;
       spec.operation = 'teammates';
       spec.metric = null;
       explicitOp = true;
@@ -1924,36 +1970,51 @@ window.SalmonSearchEngine = (() => {
     unsupported_player_metric:'无法按队友统计这一项。可查询搬蛋、协助搬蛋、红蛋、总击杀、救援和被救援。'
   };
 
-  function teammateLeaders(jobs, people, limit) {
+  function teammateLeaders(jobs, people, spec) {
+    const limit = clampLimit(spec.limit);
+    const metric = spec.teammateMetric;
+    const minJobs = spec.teammateOrder ? spec.minSharedJobs : 1;
     const counts = new Map();
     for (const job of jobs) {
       const seen = new Set();
+      const clear = spec.teammateRate && spec.filters.king ? job.king?.clear : job.clear;
+      if (spec.teammateRate && typeof clear !== 'boolean') continue;
       for (const p of job.players ?? []) {
         if (!p || p.me || seen.has(p.key) || !people.players.has(p.key)) continue;
+        if (metric && !Number.isFinite(p[metric])) continue;
         seen.add(p.key);
         let row = counts.get(p.key);
         if (!row) {
-          row = {player:playerInfo(people.players.get(p.key)), count:0, clears:0};
+          row = {player:playerInfo(people.players.get(p.key)), count:0, clears:0, total:0};
           counts.set(p.key,row);
         }
         row.count++;
-        if (job.clear) row.clears++;
+        if (metric) row.total+=p[metric];
+        if (clear === true) row.clears++;
       }
     }
-    const rows = [...counts.values()].sort((a,b) => b.count - a.count ||
+    // Compare fractions before display rounding. More shared jobs only break
+    // display-order ties, never a tie in the rank itself.
+    const field = metric ? 'total' : 'clears';
+    const compare = spec.teammateOrder
+      ? (a,b) => (a[field]*b.count - b[field]*a.count) * (spec.teammateOrder === 'asc' ? 1 : -1)
+      : (a,b) => b.count - a.count;
+    const rows = [...counts.values()].filter(row => row.count >= minJobs);
+    rows.sort((a,b) => compare(a,b) || b.count - a.count ||
       a.player.name.localeCompare(b.player.name) || a.player.key.localeCompare(b.player.key));
     const result = [];
     for (const [i,row] of rows.entries()) {
-      const rank = row.count === rows[i-1]?.count ? result[i-1].rank : i+1;
+      const rank = i && compare(row,rows[i-1]) === 0 ? result[i-1].rank : i+1;
       if (rank > limit) break;
-      result.push({...row, rank, rate:100*row.clears/row.count});
+      result.push({...row, rank, rate:(row.clears/row.count)*100, average:metric ? row.total/row.count : null});
     }
-    return result;
+    return {items:result, eligibleCount:rows.length};
   }
 
   const personalMetrics = Object.values(METRICS).filter(metric => metric.key.startsWith('me.'));
   function playerStats(jobs, spec) {
-    const compare = spec.subject === 'compare';
+    const useMe = spec.subject !== 'teammate';
+    const usePeer = spec.subject !== 'me';
     const operation = spec.operation === 'profile' ? 'avg' : spec.operation;
     const aggregate = values => {
       if (operation === 'max') return values.reduce((a,b) => Math.max(a,b));
@@ -1961,21 +2022,23 @@ window.SalmonSearchEngine = (() => {
       const sum = values.reduce((a,b) => a+b,0);
       return operation === 'sum' ? sum : sum / values.length;
     };
-    const rows = [];
+    const rows = [], metricJobs = [];
     for (const metric of spec.metric ? [spec.metric] : personalMetrics) {
       const mine = [], theirs = [];
       for (const job of jobs) {
-        const a = metricValue(job, metric, operation);
-        const b = metricValue(job, metric, operation, spec.player);
-        if (b == null || (compare && a == null)) continue;
-        mine.push(a);
-        theirs.push(b);
+        const a = useMe ? metricValue(job, metric, operation) : null;
+        const b = usePeer ? metricValue(job, metric, operation, spec.player) : null;
+        if ((useMe && a == null) || (usePeer && b == null)) continue;
+        if (spec.metric) metricJobs.push(job);
+        if (useMe) mine.push(a);
+        if (usePeer) theirs.push(b);
       }
-      if (!theirs.length) continue;
-      const teammate = aggregate(theirs), me = compare ? aggregate(mine) : null;
-      rows.push({metric, sampleCount:theirs.length, me, teammate, delta:compare ? me-teammate : null});
+      const sampleCount = useMe ? mine.length : theirs.length;
+      if (!sampleCount) continue;
+      const me = useMe ? aggregate(mine) : null, teammate = usePeer ? aggregate(theirs) : null;
+      rows.push({metric, sampleCount, me, teammate, delta:spec.subject === 'compare' ? me-teammate : null});
     }
-    return rows;
+    return {rows, metricJobs};
   }
 
   function executeQuery(rawSpec, data) {
@@ -2036,13 +2099,18 @@ window.SalmonSearchEngine = (() => {
     }
 
     let matched = validJobs.filter(job => matchesFilters(job, spec));
-    if (spec.subject === 'compare') {
+    // A teammate profile includes contests. Its optional head-to-head
+    // chart follows the same contest policy as an explicit comparison.
+    let comparisonJobs = matched;
+    const comparing = spec.subject === 'compare' || !!spec.teammateMetric;
+    if (comparing || (spec.operation === 'profile' && spec.subject === 'teammate')) {
       const selected = spec.shiftId && data.shifts?.find(s => s.id === spec.shiftId);
       const contest = spec.filters.rule === 'TEAM_CONTEST' || selected?.rule === 'TEAM_CONTEST';
-      if (contest) {
+      if (!contest) comparisonJobs = matched.filter(job => job.rule !== 'TEAM_CONTEST');
+      if (contest && comparing) {
         tags.push('竞赛分工不同，个人数据仅供参考');
-      } else if (matched.some(job => job.rule === 'TEAM_CONTEST')) {
-        matched = matched.filter(job => job.rule !== 'TEAM_CONTEST');
+      } else if (comparing && comparisonJobs.length !== matched.length) {
+        matched = comparisonJobs;
         tags.push('对比已排除团队打工竞赛');
         if (!matched.length) {
           return {...empty('no_matches','符合条件的同场记录都来自团队打工竞赛。'),
@@ -2068,20 +2136,29 @@ window.SalmonSearchEngine = (() => {
 
     const success = {...context, ok:true, status:'ok', matchedCount:matched.length};
     if (spec.operation === 'teammates') {
-      const items = teammateLeaders(matched, vocabulary(data).people, clampLimit(spec.limit));
+      const {items,eligibleCount} = teammateLeaders(matched, vocabulary(data).people, spec);
+      if (!items.length && spec.teammateOrder && spec.minSharedJobs > 1) {
+        return {...empty('no_matches',`所选范围内没有同场满 ${spec.minSharedJobs} 场的队友。`),
+          hint:'可以降低最少同场数，或扩大搜索范围。'};
+      }
       if (!items.length) return empty('no_matches','未找到符合条件的有效对局。');
-      const top = items[0].count;
+      const top = spec.teammateMetric ? items[0].average : spec.teammateRate ? items[0].rate : items[0].count;
+      const tieCount = items.filter(i => i.rank === 1).length;
+      const message = !spec.teammateOrder ? '按有效同场次数排名，包含随机匹配的队友。'
+        : tieCount > 1 ? `共 ${eligibleCount} 名队友符合条件，${tieCount} 人并列第 1 名。`
+        : `共 ${eligibleCount} 名队友符合条件。`;
       return {...success, kind:'teammates', items,
-        summary:{value:top, sampleCount:matched.length, tieCount:items.filter(i => i.rank === 1).length},
-        message:'按有效同场次数排名，包含随机匹配的队友。'};
+        summary:{value:top, sampleCount:matched.length, tieCount, eligibleCount}, message};
     }
     if (spec.subject === 'compare' || spec.operation === 'profile') {
-      const rows = playerStats(matched,spec);
+      const {rows, metricJobs} = playerStats(matched,spec);
       if (!rows.length) return empty('no_matches','未找到包含该指标有效数据的对局。');
+      const sampleCount = spec.metric ? rows[0].sampleCount : matched.length;
       return {...success, kind:spec.subject === 'compare' ? 'comparison' : 'profile',
-        summary:{sampleCount:spec.metric ? rows[0].sampleCount : matched.length, rows,
+        comparisonJobs:spec.metric ? metricJobs : comparisonJobs,
+        summary:{sampleCount, rows,
           clears:matched.filter(j => j.clear).length, operation:spec.operation === 'profile' ? 'avg' : spec.operation},
-        message:spec.subject === 'compare' ? '只对比双方都有该项结算的同场记录。' : '仅统计与你同场的有效记录。'};
+        message:spec.subject === 'me' ? `有效对局 ${sampleCount} 场` : `有效同场 ${sampleCount} 场`};
     }
     const owner = spec.subject === 'teammate' ? spec.player : null;
     const newestMatched = [...matched].sort(compareJobsNewestFirst);
@@ -2168,19 +2245,11 @@ window.SalmonSearchEngine = (() => {
     }
 
     if (scored.length === 0) {
-      return {
-        ok: true,
-        status: 'no_matches',
-        kind: 'empty',
-        spec,
-        ...scope,
-        matchedCount: 0,
-        items: [],
-        tieCount: 0,
-        summary: null,
-        tags,
-        message: '未找到包含该指标有效数据的对局。'
-      };
+      if (spec.metric?.key?.startsWith('scales.')) {
+        return {...empty('no_matches','所选范围内没有可统计的鳞片记录。'),
+          hint:'只统计结算中记录了鳞片数量的场次。可以换个排班再查。'};
+      }
+      return empty('no_matches','未找到包含该指标有效数据的对局。');
     }
 
     const byWaves = ['me.eggs','team.eggs','me.kills','team.kills','boss.me','boss.team'].includes(spec.metric.key);
@@ -2340,7 +2409,8 @@ window.SalmonSearchEngine = (() => {
       const meanGrade = mixed && !isSum ? averageGrade(gradeGroups, scored.length) : null;
       const sum = mixed ? null : isGrade ? gradeGroups[0].sum : scored.reduce((n, e) => n + e.value, 0);
       const avg = mixed ? meanGrade?.points ?? null : sum / scored.length;
-      const recentJobs = scored.map(e => e.job).sort(compareJobsNewestFirst).slice(0, 5);
+      const recent = [...scored].sort((a,b) => compareJobsNewestFirst(a.job,b.job)).slice(0,5);
+      const recentJobs = recent.map(e => e.job);
       const mainVal = isSum ? sum : avg;
       const grade = meanGrade?.grade ?? gradeGroups[0]?.grade;
       const displayValue = mixed && isSum ? '按段位分别统计'
@@ -2377,11 +2447,13 @@ window.SalmonSearchEngine = (() => {
           bestJob: maxEntry.job,
           bestValue: maxEntry.value,
           bestDisplayValue: formatValue(maxEntry.value, spec.metric, maxEntry.job),
+          ...(spec.metric.boss ? {recentBossValues:recent.map(e => formatValue(e.value, spec.metric))} : {}),
           recentJobs
         },
         tags,
         message: meanGrade ? '跨段位时，按「分数变化」曲线的刻度逐场取平均。'
           : mixed ? '跨段位分开统计，每个段位只计算本段内的分数。'
+          : isSum && spec.metric.key.startsWith('scales.') ? `共 ${scored.length} 场有鳞片记录，${mLabel}合计 ${displayValue}。`
           : isSum ? `共 ${scored.length} 场有效对局，${mLabel}合计 ${displayValue}。`
           : `共 ${scored.length} 场有效对局，场均${mLabel} ${displayValue}。`
       };

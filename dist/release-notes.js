@@ -1,7 +1,12 @@
 'use strict';
 window.SalmonReleaseNotes=(()=>{
   // Ship these notes with the app so a completed update needs no GitHub request.
-  const releases={'0.5.1':[
+  const releases={'0.6.0':[
+    "Windows 安装版会自动检查新版本。点击「立即更新」即可安装并重启，也可开启全自动更新。",
+    "总览显示下次同步时间和暂停原因，网络中断后可以继续同步。",
+    "搜索「我」查看场均数据。队友榜可按同场次数、通过率、场均搬蛋或击杀排序。",
+    "多场五维图新增同场表现指数，100% 表示持平。导出图片默认隐藏玩家信息。",
+  ],'0.5.1':[
     "新增 Windows x64 安装版，无需 Docker，可从系统托盘打开或退出。",
     "在总览按日期、排班、地图、武器和怪物搜索战绩，检索说明和补全支持俗称。",
     "输入 @ 查队友数据、对比同场表现，或查看最常一起打工的队友。",

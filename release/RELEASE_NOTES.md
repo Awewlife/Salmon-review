@@ -1,47 +1,35 @@
-# Salmon Review v0.5.1
+# Salmon Review v0.6.0
 
-**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.5.1/SalmonReview-v0.5.1-windows-x64-setup.exe)** · 无需 Docker 或另装 Node.js。已有 Docker 版的用户可继续使用网页更新。
+**[下载 Windows 10 / 11 x64 安装程序](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-windows-x64-setup.exe)** · [Mac 和 Docker 安装包](#mac-和-docker-安装包) · [使用指南](https://github.com/Awewlife/Salmon-review/blob/v0.6.0/docs/guide.md)
 
-在总览按日期、武器或队友查战绩。已保存且有排班汇总的大型跑和团队打工竞赛可以直接查看。
+## 这次更新了什么
 
-## Windows 安装版
+- **Windows 版可以自己更新了。** 启动时和运行期间每 12 小时自动检查一次。默认由你点「立即更新」，程序会下载、校验、安装并重启。在「数据与同步 → 版本与更新」可开启全自动更新。登录、同步或恢复数据时会等操作结束再安装。
+- **同步中断后可以接着传。** 已保存的场次会保留。总览会显示下次同步或重试时间、剩余场数和暂停原因。仍需网络能够访问相关服务。
+- **搜索「我」看自己的场均数据。** 试试「这期出了多少金鳞片」「铁球击杀」和「杀铁球鱼最多的一场」。后两项分别查累计击杀和单场最高。
+- **看看和谁配合最默契。** 输入「和我一起次数最多的队友是谁」查看前五名，再切换到通过率、场均搬蛋或场均击杀。通过率榜默认至少同场 3 次，可调整门槛。
+- **多场五维图默认显示同场表现指数。** 100% 表示与同场基准持平。可切回「队内分担」，两种视图共用刻度。单场算法保持不变。搜索里的个人图和队友对比支持导出，默认隐藏玩家信息。
 
-1. 双击安装，打开 Salmon Review 后会自动进入默认浏览器。安装程序尚无 Windows 代码签名，系统可能提示未知发布者。请核对本页下载地址和附件 `SHA256SUMS.txt`。
-2. 关闭网页后，双击系统托盘图标即可重新打开。右键选择 **退出** 停止服务。升级时先退出，再运行新版 EXE。
-3. 数据保存在 `%LOCALAPPDATA%\Salmon Review\data`，升级和卸载均保留战绩和账号。新安装不会自动读取 Docker 数据卷。
+## 从旧版升级
 
-**从 Docker 迁移** 请先在原版 **数据与同步 → 备份与恢复** 中下载数据备份，再在安装版中选择备份并点击 **恢复并合并**，重新连接同一账号。核对记录前请保留原数据卷。
+**Windows v0.5.1 需要手动安装这一次。** 如果改过程序目录里的怪物俗称，请先[保存个人词表](https://github.com/Awewlife/Salmon-review/blob/v0.6.0/docs/guide.md#补全名字和俗称)。右键托盘图标选择「退出」，然后运行上方安装程序。战绩与设置保存在 `%LOCALAPPDATA%\Salmon Review\data`，升级和卸载都会保留。建议先备份重要战绩。
 
-## 试试战绩搜索
+安装程序尚无 Windows 代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256 校验值](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SHA256SUMS.txt)。程序内更新会验证更新清单的签名和安装包的校验值。
 
-- 打开总览标题旁的搜索框，或按 Ctrl+K（Mac 上按 ⌘K）。点击“检索说明”可查看并插入支持的词条。
-- 输入“12月5日至8日的胜率”“上上期搬蛋最多”，或点“选排班”挑选日期、模式和地图。
-- 输入“桶”“双枪”“狙”“加特林”“泡”“熊武器”查整类，或从补全列表选一把。结果标明实际拿到武器的波次。NSO 仅提供整场击杀数，无法按武器拆分。
-- 输入 @ 选择常一起打工的队友，可查搬蛋、救援、总击杀等数据，也可以问“和我一起次数最多的队友是谁”。相同昵称按玩家编号区分。
+**已有 Docker 版** 可在「数据与同步 → 版本与更新」检查更新。手动升级时请沿用原项目名和数据卷，旧版迁移详见[更新与恢复](https://github.com/Awewlife/Salmon-review/blob/v0.6.0/UPDATING.md)。从 Docker 改用独立安装版时，先在原版下载备份，在新版选择「恢复并合并」，再连接同一账号。核对战绩前请保留原数据卷。
 
-## 统计口径
+## Mac 和 Docker 安装包
 
-- 三波和五波对局的单场搬蛋与击杀纪录分别排名。队友对比默认排除团队打工竞赛，明确查询竞赛或选择竞赛排班时纳入。最常组队排名保留竞赛场次。
-- 头目战胜率按实际讨伐结果计算，平均段位分数支持跨段位。未计入的场次可悬停问号查看原因。
+需要 Docker Desktop 的 Linux 容器模式。完整解压后运行对应启动文件。
 
-感谢 [newanull](https://github.com/newanull) 在 [PR #1](https://github.com/Awewlife/Salmon-review/pull/1) 中贡献首版本地自然语言搜索。我们沿用了查询解析和执行框架，随后扩展了统计规则、补全、队友对比和总览入口。
-
-## Docker 版安装与升级
-
-已有 Docker 版 **0.4.1** 的用户可前往 **数据与同步 → 版本与更新**。沿用原数据卷可保留战绩与设置。登录凭据过期时需重新连接。
-
-使用 Docker Desktop 的用户请完整解压对应系统的 ZIP。
-
-| 系统 | 安装包 | 启动方式 |
+| 系统 | 下载 | 启动文件 |
 | --- | --- | --- |
-| Windows x64 | `SalmonReview-v0.5.1-windows-x64.zip` | `Start.cmd` |
-| Intel Mac | `SalmonReview-v0.5.1-macos-x64.zip` | `Start.command` |
-| Apple Silicon Mac | `SalmonReview-v0.5.1-macos-arm64.zip` | `Start.command` |
+| Apple 芯片 Mac | [Mac ARM64](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-macos-arm64.zip) | `Start.command` |
+| Intel Mac | [Mac x64](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-macos-x64.zip) | `Start.command` |
+| Windows x64 | [Windows Docker 版](https://github.com/Awewlife/Salmon-review/releases/download/v0.6.0/SalmonReview-v0.6.0-windows-x64.zip) | `Start.cmd` |
 
-需要 Docker Desktop 的 Linux 容器模式。手动升级和旧私有版迁移须沿用原项目名与数据卷，不要删除原实例。
+Mac 上的完整安装、登录同步和图表导出仍待实机验证。
 
-> **Mac 安装包尚未经过实机测试。** 脚本与 Linux 容器测试不能替代真实 Mac 上的首次安装、登录同步和图表导出验收。
+**NSO 通常只提供最近约 50 场打工记录。** 更早的战绩需要靠持续同步保存在本地。官方生涯纪录与本地统计独立展示。本项目为非官方工具，社区速查资料可能滞后于游戏更新，游戏图片与名称的权利归原权利人。
 
-**与 NSO 一样，单次同步只能获取最近约 50 场打工记录，无法获取 NSO 已经查不到的数据。** 更长的本地历史依靠持续同步归档；官方生涯纪录与本地历史统计独立展示。
-
-附件另含两种架构镜像、签名更新清单、应用源码、第三方源码与许可、SHA-256 校验和及构建验收报告。社区速查资料可能滞后于游戏更新；游戏图片与名称的权利仍归原权利人。
+附件另含两种架构的镜像、签名更新清单、源码、第三方许可、文件校验值和构建验收报告。

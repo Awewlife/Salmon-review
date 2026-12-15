@@ -34,7 +34,7 @@
   function historyContent(){
     if(!window.hasLoadedData?.())return '<p class="career-empty">正在读取本机战绩…</p>';
     const jobs=window.SalmonRadar.historyJobs(window.SALMON_DATA??{});
-    return `<section class="career-history-content"><div class="career-history-heading"><h3>历史五维图</h3><div class="history-mode" role="group" aria-label="历史图显示方式"><button class="button" data-history-mode="all" aria-pressed="${historyMode==='all'}">全部历史</button><button class="button" data-history-mode="compare" aria-pressed="${historyMode==='compare'}">近期对比</button></div></div><p class="subtext">根据本地保存的战绩统计，不代表官方完整生涯。</p>${historyMode==='all'?`<div class="career-history-coverage"><p>${esc(window.SalmonRadar.historyRange(jobs))}</p><p>${esc(window.SalmonRadar.historySummary(jobs))}</p></div>`:''}<div data-career-radar></div><p class="subtext career-history-context">100% 表示这些对局的全队均分，不是全体玩家平均水平。图形反映队内分担情况，受地图、武器和队友分工影响。</p></section>`;
+    return `<section class="career-history-content"><div class="career-history-heading"><h3>历史五维图</h3><div class="history-mode" role="group" aria-label="历史图显示方式"><button class="button" data-history-mode="all" aria-pressed="${historyMode==='all'}">全部历史</button><button class="button" data-history-mode="compare" aria-pressed="${historyMode==='compare'}">近期对比</button></div></div><p class="subtext">根据本地保存的战绩统计，不代表官方完整生涯。</p>${historyMode==='all'?`<div class="career-history-coverage"><p>${esc(window.SalmonRadar.historyRange(jobs))}</p><p>${esc(window.SalmonRadar.historySummary(jobs))}</p></div>`:''}<div data-career-radar></div><p class="subtext career-history-context">图形反映同场相对表现，受地图、武器和分工影响。</p></section>`;
   }
   async function reload({historyChanged=false}={}){
     const seq=++generation;

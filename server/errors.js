@@ -5,14 +5,17 @@ export const messages={
   upstream_disabled:'登录服务暂不接受认证，已暂停自动同步；可继续浏览或导入记录。',rate_limited:'请求频率受限，已延后同步。',network:'网络暂时不可用，稍后可重试。',upstream:'在线服务响应异常或需要更新程序，已暂停自动同步。',
   interrupted:'服务重启或任务超时，已保存的记录保留；可重新同步继续。',busy:'已有任务正在运行，请等待完成。',cooldown:'同步间隔过短，请稍后再试。',forbidden:'请求来源无效，请从本机页面操作。',too_large:'文件过大，请分批导入（每批最多 64 MB）。',bad_json:'JSON 内容无效。',internal:'操作未完成，原有数据仍保留。',disk:'数据保存失败，请检查磁盘空间和数据卷权限。'};
 export function classify(error){
-  if(messages[error?.code])return error.code;
-  if(messages[error?.message])return error.message;
   const message=String(error?.message??''),status=error?.httpStatus??error?.response?.status;
-  if(status===429||/Too many attempts|RATE_LIMIT|rate.?limit/i.test(message))return 'rate_limited';
+  if(status===429)return 'rate_limited';
+  if(status===401)return 'auth_required';
+  if(Object.hasOwn(messages,error?.code))return error.code;
+  if(Object.hasOwn(messages,error?.message))return error.message;
+  if(/Too many attempts|RATE_LIMIT|rate.?limit/i.test(message))return 'rate_limited';
   if(/Remote configuration prevents/.test(message))return 'upstream_disabled';
-  if(status===401||/invalid_grant|invalid.*session|expired.*session|session.*invalid|token expired/i.test(message)||error?.data?.error==='invalid_grant')return 'auth_required';
+  if(/invalid_grant|invalid.*session|expired.*session|session.*invalid|token expired/i.test(message)||error?.data?.error==='invalid_grant')return 'auth_required';
   if(['ENOSPC','EACCES','SQLITE_FULL'].includes(error?.code))return 'disk';
-  if(status>=500||/fetch failed|ECONN|ETIMEDOUT|network|timeout|ENOTFOUND/i.test(message))return 'network';
+  if(status===408||status>=500||/fetch failed|ECONN|ETIMEDOUT|network|timeout|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_SOCKET|socket hang up/i.test(
+    [message,error?.code,error?.cause?.code].join(' ')))return 'network';
   return 'upstream';
 }
 export const publicError=error=>{const code=classify(error);return {code,message:messages[code]}};

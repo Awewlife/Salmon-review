@@ -62,6 +62,15 @@ test('localization translates game terms and UI without changing numeric results
     for(const number of ['20.5','479 / 475','25%','10/12 — 10/14','0','112.5%'])assert.equal(api.t(number,locale),number);
   }
 });
+test('successful jobs with a pending renewal have a localized message in the toolbar and sync settings',()=>{
+  const {api}=setup();
+  const result='战绩已保存，新增 27 场。登录续期暂未完成，下次同步时会重试。';
+  const details='战绩已保存。登录续期暂未完成，下次同步时会重试。';
+  assert.match(api.t(result,'en'),/Jobs saved.*27 added.*next sync/);
+  assert.match(api.t(result,'ja'),/27回分.*次の同期/);
+  assert.match(api.t(result,'zh-TW'),/新增 27 場/);
+  assert.match(api.t(details,'en'),/Jobs saved.*next sync/);
+});
 test('short and punctuation nicknames never corrupt decimal points or replacement markers',()=>{
   const {api}=setup();api.protectNames(['.','S','1','Sample/Player 42','小明','小明同学']);
   assert.equal(api.t('小明同学 · 20.5 · 搬蛋','en'),'小明同学 · 20.5 · Golden Eggs');

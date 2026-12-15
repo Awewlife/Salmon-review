@@ -3,6 +3,8 @@ Unicode true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
+Var AutoUpdate
 !define Product "Salmon Review"
 !define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\SalmonReview"
 !define Home "$LOCALAPPDATA\Programs\Salmon Review"
@@ -66,7 +68,29 @@ Function .onInit
   ${EndIf}
   SetShellVarContext current
   StrCpy $INSTDIR "${Home}"
+  ${GetParameters} $0
+  ${If} $0 == "/S /SALMONUPDATE"
+    StrCpy $AutoUpdate 1
+    ; The tray starts setup just before releasing the single-instance event.
+    StrCpy $1 100
+    waitForTray:
+      System::Call 'kernel32::OpenEventW(i 0x100000, i 0, w "Local\SalmonReview.Desktop.Open")p.r0'
+      ${If} $0 != 0
+        System::Call 'kernel32::CloseHandle(p r0)'
+        Sleep 200
+        IntOp $1 $1 - 1
+        IntCmp $1 0 ready ready waitForTray
+      ${EndIf}
+    ready:
+  ${EndIf}
   !insertmacro CheckRunning
+FunctionEnd
+
+Function .onInstFailed
+  ${If} $AutoUpdate == 1
+  ${AndIf} ${FileExists} "$INSTDIR\app\.salmon-program"
+    Exec '"$INSTDIR\app\SalmonReview.exe" --no-browser'
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -118,9 +142,22 @@ Section "Salmon Review"
   ClearErrors
   Rename "$INSTDIR\staging" "$INSTDIR\app"
   IfErrors restore
+  ${If} $AutoUpdate == 1
+    ; Check startup with a disposable database before retiring the prior app.
+    nsExec::ExecToStack /TIMEOUT=45000 '"$INSTDIR\app\node.exe" --no-warnings "$INSTDIR\app\server\desktop.js" --probe'
+    Pop $0
+    Pop $1
+    StrCmp $0 "0" +2
+    Goto rollback
+  ${EndIf}
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors rollback
+  ${If} $AutoUpdate == 1
+    ClearErrors
+    Exec '"$INSTDIR\app\SalmonReview.exe" --no-browser'
+    IfErrors rollback
+  ${EndIf}
   CreateShortcut "$SMPROGRAMS\Salmon Review.lnk" "$INSTDIR\app\SalmonReview.exe"
   ${IfNot} ${Silent}
     ${IfNot} ${FileExists} "$DESKTOP\Salmon Review.lnk"

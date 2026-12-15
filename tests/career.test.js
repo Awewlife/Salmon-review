@@ -31,6 +31,43 @@ test('failed refresh preserves official snapshot and errors are sanitized; locks
  await assert.rejects(tasks.refreshCareer(),/network/);assert.equal(s.get('career').enemies[0].count,12345);assert.equal(s.career().error.code,'network');assert.equal(tasks.active,false);
  tasks.active=true;await assert.rejects(tasks.refreshCareer(),/busy/);tasks.active=false;tasks.updateLocked=true;await assert.rejects(tasks.refreshCareer(),/busy/);
 });
+test('sync fetches career on cache miss, new jobs and 24-hour expiry, preserving manual refresh',async t=>{
+ const s=setup(t),a={read:()=>({backend:'nxapi-cli',profile:'fake'})};
+ t.mock.timers.enable({apis:['Date'],now:1900000000000});
+ let reads=0;
+ const f=fixture();
+ const tasks=new Tasks(s,a,async(input,emit)=>{
+   if(input.action==='career'){reads++;return career()}
+   if(reads){await emit('summary',f.summary);await emit('record',f.record)}
+ });
+ const sync=async ms=>{t.mock.timers.tick(ms);tasks.start();await tasks.completion;assert.equal(tasks.status().last.state,'success')};
+ await sync(0);assert.equal(reads,1);
+ await sync(5000);assert.equal(reads,2);assert.equal(tasks.status().last.added,1);
+ await sync(86400000-5000);assert.equal(reads,2);assert.equal(tasks.status().last.added,0);
+ await sync(5000);assert.equal(reads,3);
+ await tasks.refreshCareer();assert.equal(reads,4);
+ await sync(120*60000);assert.equal(reads,4);
+});
+test('pending career refresh survives partial sync, short cooldown and a failed refresh',async t=>{
+ const s=setup(t),a={read:()=>({backend:'nxapi-cli',profile:'fake'})},f=fixture();
+ t.mock.timers.enable({apis:['Date'],now:1900000000000});
+ s.saveCareer(career());s.set('careerNextAttempt',Date.now()+30000);
+ let reads=0;
+ const run=async(input,emit)=>{
+   if(input.action==='career'){
+     if(++reads===1)throw new Error('network');
+     return career();
+   }
+   await emit('summary',f.summary);
+   if(!input.known.length){await emit('record',f.record);throw new Error('network')}
+ };
+ const sync=async ms=>{t.mock.timers.tick(ms);const tasks=new Tasks(s,a,run);tasks.start();await tasks.completion;return tasks.status().last};
+ assert.equal((await sync(0)).state,'failed');assert.equal(reads,0);
+ assert.equal((await sync(5000)).added,0);assert.equal(reads,0);
+ assert.equal((await sync(25000)).state,'success');assert.equal(reads,1);assert.equal(s.career().error.code,'network');
+ assert.equal((await sync(60000)).state,'success');assert.equal(reads,2);assert.equal(s.career().error,null);
+ await sync(60000);assert.equal(reads,2);
+});
 test('career API requires CSRF, returns official records without owner or credentials',async t=>{
  const dir=mkdtempSync(path.join(os.tmpdir(),'salmon-career-api-'));const app=await createApp({directory:dir,runner:async()=>career()});
  app.account.read=()=>({backend:'nxapi-cli',profile:'fake'});await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));

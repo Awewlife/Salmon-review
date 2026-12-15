@@ -15,6 +15,28 @@ test('native Windows offers an installer link without starting the Docker update
   f.element('#close-update').onclick();
   assert.equal(dialog.open,false);
 });
+test('desktop tray owns discovery and the browser submits only a version or explicit automatic setting',async()=>{
+  let restarted=false;
+  const f=await fixture(false,url=>restarted&&url==='/api/status'?{ok:true,json:async()=>({version:'0.3.7',csrf:'new-session'})}:null,{enabled:true,desktop:true});
+  await f.c.window.SalmonUpdates.open();
+  const dialog=f.element('#update-dialog');
+  assert.match(dialog.innerHTML,/全自动更新/);
+  assert.doesNotMatch(dialog.innerHTML,/Docker|update-token|checked/);
+  assert.ok(f.calls.every(c=>c.url.endsWith('/status')));
+  await f.element('#check-update').onclick();
+  assert.match(dialog.innerHTML,/立即更新/);
+  assert.match(dialog.innerHTML,/releases\/tag\/v0\.3\.7/);
+  await f.element('#automatic-update').onchange({target:{checked:true}});
+  await f.element('#install-update').onclick();
+  assert.deepEqual(f.calls.filter(c=>c.options.method==='POST').map(c=>JSON.parse(c.options.body)),[{}, {automatic:true},{version:'0.3.7'}]);
+  f.setState({busy:true,phase:'waiting',canCancel:true});f.timers[0]();await f.flush();
+  assert.match(dialog.innerHTML,/等待同步、登录/);
+  assert.match(dialog.innerHTML,/取消更新/);
+  let reloaded=false;f.c.location.reload=()=>{reloaded=true};
+  restarted=true;
+  f.setState({busy:false,phase:'success',canCancel:false});f.timers[0]();await f.flush();
+  assert.equal(reloaded,true);
+});
 test('current release notice waits for update component to finish its transaction',async()=>{
   const f=await fixture(false),versions=[];
   f.c.window.SalmonReleaseNotes={observe:version=>versions.push(version)};

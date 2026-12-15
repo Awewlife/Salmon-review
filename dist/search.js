@@ -136,6 +136,7 @@ window.SalmonSearch = (() => {
       + renderWeaponWaves(job, spec)
       + `</div>`
       + `<div class="search-card-metric">${wholeJob && displayValue ? '<span class="search-job-total">整场击杀</span>' : ''}`
+      + (options.metricLabel ? `<span class="search-job-total">${esc(options.metricLabel)}</span>` : '')
       + `${displayValue ? `<span class="search-metric-value">${esc(displayValue)}</span>` : ''}<span class="search-card-arrow" aria-hidden="true">→</span></div>`
       + `</a>`;
   }
@@ -200,9 +201,10 @@ window.SalmonSearch = (() => {
       case 'salmonids':
         return row('巨大鲑鱼', vocab.names('boss'), '可用正式名或俗称。查烤架鱼击杀时请加「击杀」，单搜「烤架鱼」会查特殊波次。')
           + row('头目鲑鱼', ['头目战', ...vocab.names('king')], '「横纲胜率」统计击倒横纲的比例。「头目战胜率」包含所有头目。')
-          + `<p class="guide-example">想找自己击杀铁球鱼最多的一场？先点「铁球鱼」，再到「指标」选「个人击杀」，最后到「方式」选「最多」。</p>`;
+          + `<p class="guide-example">「铁球击杀」查个人累计击杀数。「铁球击杀最多」找单场纪录，「铁球击杀前 5 场」看排名。</p>`;
       case 'metrics':
-        return row('个人与队友', group('me.').map(s => s.replace(/^个人/,'')), '默认查自己。输入 @ 指定队友。「倒地」也可查被救援次数。')
+        return row('个人场均', ['我','我的场均数据'], '查看所选范围内自己的六项场均数据，也可以切换到五维图。')
+          + row('个人与队友', group('me.').map(s => s.replace(/^个人/,'')), '默认查自己。输入 @ 指定队友。「倒地」也可查被救援次数。')
           + row('全队', group('team.'))
           + row('指定怪物', group('boss.'), '先选怪物，再选指标。NSO 只提供队友的总击杀数。')
           + row('对局', metrics.filter(m => !m.key.includes('.')).map(m => m.label), '平均段位分数按分数曲线跨段位计算。危险度不能求和。')
@@ -217,8 +219,11 @@ window.SalmonSearch = (() => {
         return row('指定队友', ['@'], '输入 @ 后选择队友，例如「@昵称 总击杀」。只补全同场至少 3 次的队友，其他人可输入完整昵称。同名时按编号选择。')
           + row('同场表现', ['和@'], '「和@昵称一起的胜率」只看你们共同参与的有效对局。')
           + row('队友对比', ['我和@'], '「我和@昵称谁搬蛋更多」对比同场的场均数据。也可以指定合计、最高或最低。')
+          + `<p class="guide-example">搜索「@昵称」或「我和@昵称对比」，切换到「五维图」查看你们的同场表现。</p>`
           + row('竞赛对比', ['团队打工竞赛'], '队友对比默认排除五波竞赛。指定竞赛模式或限定到竞赛排班后，才对比竞赛场次。')
-          + row('同场次数', ['和我一起次数最多的队友是谁','队友排名前5'], '排名包含所有同场队友，包括只遇到过一次的玩家。');
+          + row('同场次数', ['和我一起次数最多的队友是谁','队友排名前10'], '默认显示前 5 名，末位并列全部保留。只同场一次的队友也参与排名。')
+          + row('同场通过率', ['和哪个队友的通过率最高','队友胜率前3名'], '默认只比较所选范围内有效同场至少 3 场的队友。可调整最少同场数，同率时同场更多的排在前面。')
+          + row('队友场均', ['队友场均搬蛋排行','队友场均击杀前5名'], '可以切换榜单，保留搜索范围。场均榜只统计有该项数据的同场记录，默认排除团队打工竞赛。');
       case 'filters': {
         const {rules, tides, events} = engine.ALIASES;
         const names = (title, type) => {
@@ -243,11 +248,22 @@ window.SalmonSearch = (() => {
     return `<bdi class="search-identity" translate="no">${esc(player.name)}<small>#${esc(player.tag)}</small></bdi>`;
   }
 
-  function renderTags(tags, player) {
+  function renderTags(tags, spec) {
     if (!Array.isArray(tags) || !tags.length) return '';
+    const player = spec?.player;
+    const boards = spec?.teammateBoard ? '<div class="search-boards" role="group" aria-label="队友排行">'
+      + Object.entries({count:'同场次数',rate:spec.filters.king?'头目击倒率':'通过率',eggs:'场均搬蛋',kills:'场均击杀'}).map(([key,label]) =>
+        `<button type="button" data-search-board="${key}" aria-pressed="${spec.teammateBoard === key}">${label}</button>`).join('')
+      + '</div>' : '';
+    const minimum = spec?.teammateOrder
+      ? '<label class="search-rate-filter"><span>最少同场</span><select id="search-rate-min">'
+        + [1,2,3,5,10,20].map(n => `<option value="${n}"${n === spec.minSharedJobs ? ' selected' : ''}>${n === 1 ? '不限' : n+' 场'}</option>`).join('')
+        + '</select></label>'
+      : '';
     return `<div class="search-tags" aria-label="已解析查询条件">${tags.map(tag =>
       player && tag.startsWith('队友：') ? `<span class="search-tag is-teammate"><span>队友</span>${identity(player)}</span>`
-        : `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`;
+        : `<span class="search-tag">${esc(tag)}</span>`).join('')}</div>`
+      + (boards ? `<div class="search-board-controls">${boards}${minimum}</div>` : '');
   }
 
   function renderExclusions(result) {
@@ -290,7 +306,14 @@ window.SalmonSearch = (() => {
     }
     const text = result.message ? `<span class="search-headline-text">${esc(result.message)}</span>` : '';
     if (!text && !badges.length) return '';
-    return `<div class="search-headline">${text}${badges.length ? `<div class="search-headline-meta">${badges.join('')}</div>` : ''}</div>`;
+    const self = result.spec?.subject === 'me';
+    const canPlot = self ? window.SalmonRadar?.plot : window.SalmonRadar?.playerModels && window.SalmonRadarCompare?.comparisonPlot;
+    const views = result.comparisonJobs && canPlot
+      ? `<div class="search-player-views" role="group" aria-label="${self ? '个人数据显示方式' : '同场数据显示方式'}">`
+        + '<button type="button" data-player-view="table" aria-controls="search-player-panel" aria-pressed="true">数据表</button>'
+        + '<button type="button" data-player-view="radar" aria-controls="search-player-panel" aria-pressed="false">五维图</button></div>'
+      : '';
+    return `<div class="search-headline">${text}${badges.length ? `<div class="search-headline-meta">${badges.join('')}</div>` : ''}${views}</div>`;
   }
 
   function renderAggregate(result) {
@@ -349,7 +372,11 @@ window.SalmonSearch = (() => {
     if (Array.isArray(summary.recentJobs) && summary.recentJobs.length) {
       html += `<div class="search-subblock">`
         + `<div class="search-subblock-title">相关对局（点击跳转）</div>`
-        + `<div class="search-result-list search-recent-list">${summary.recentJobs.map(job => {
+        + `<div class="search-result-list search-recent-list">${summary.recentJobs.map((job, i) => {
+          if (summary.recentBossValues) {
+            return renderJobCard(job, {spec:result.spec, compact:true,
+              metricLabel:summary.metric.boss, displayValue:summary.recentBossValues[i]});
+          }
           const person = target ? job.players?.find(p => p.key === target.key)
             : job.players?.find(p => p.me) ?? job.players?.[0];
           const metricText = person && Number.isFinite(person.eggs) && Number.isFinite(person.kills)
@@ -402,40 +429,125 @@ window.SalmonSearch = (() => {
   function renderTeammates(result) {
     const choosing = result.status === 'ambiguous_teammate';
     const rows = choosing ? result.spec.choices.map(player => ({player, count:player.count})) : result.items;
-    const action = result.spec.filters.rule === 'TEAM_CONTEST' ? '对比竞赛表现'
+    const byRate = result.spec.teammateRate;
+    const action = byRate ? '查看同场记录' : result.spec.filters.rule === 'TEAM_CONTEST' ? '对比竞赛表现'
       : result.spec.period || ['previous_shift','chosen_shift'].includes(result.spec.scope) ? '对比该时段表现'
       : result.spec.scope === 'current_shift' ? '对比本期表现' : '对比同场表现';
-    return `<div class="search-result-list">${rows.map(({player, rank, count, rate}, i) =>
+    const metric = result.spec.teammateMetric;
+    const cards = rows.map(({player, rank, count, clears, rate, average}, i) =>
       `<button type="button" class="search-person" data-search-person="${i}">`
       + (rank ? `<strong>#${rank}</strong>` : '')
       + identity(player)
-      + `<span class="search-person-count">同场 ${count} 场</span>`
-      + (Number.isFinite(rate) ? `<span>通过率 ${fmtNum(rate)}%</span>` : '')
+      + (metric
+        ? `<span class="search-person-count">统计 ${count} 场</span><strong class="search-person-rate">${fmtNum(average)} ${metric === 'eggs' ? '颗' : '只'}</strong>`
+        : byRate
+        ? `<span class="search-person-count">${result.spec.filters.king ? '击倒' : '通过'} ${clears} / ${count} 场</span><strong class="search-person-rate">${fmtNum(rate)}%</strong>`
+        : `<span class="search-person-count">同场 ${count} 场</span>`
+          + (Number.isFinite(rate) ? `<span>通过率 ${fmtNum(rate)}%</span>` : ''))
       + `<span class="search-person-action">${choosing ? '选择' : action}</span></button>`
-    ).join('')}</div>`;
+    );
+    const limit = choosing ? cards.length : result.spec.limit;
+    // Short ranges can have hundreds of perfect records. Keep every tie
+    // accessible without pushing the entire list into the initial view.
+    const more = cards.length > limit
+      ? `<details class="search-rate-ties"><summary>另有 ${cards.length-limit} 人并列第 ${rows[limit].rank} 名</summary>`
+        + `<div class="search-result-list">${cards.slice(limit).join('')}</div></details>` : '';
+    return `<div class="search-result-list">${cards.slice(0,limit).join('')}${more}</div>`;
   }
 
   function renderPlayerStats(result) {
     const {rows, operation} = result.summary;
     const compare = result.kind === 'comparison';
+    const self = result.spec.subject === 'me';
     const label = {avg:'场均',sum:'合计',max:'最高单场',min:'最低单场'}[operation];
-    const header = `<tr><th scope="col">${label}</th>` + (compare ? '<th scope="col">我</th>' : '')
-      + '<th scope="col">队友</th>' + (compare ? '<th scope="col">我 − 队友</th>' : '') + '</tr>';
+    const header = `<tr><th scope="col">${label}</th>` + (self || compare ? '<th scope="col">我</th>' : '')
+      + (self ? '' : '<th scope="col">队友</th>') + (compare ? '<th scope="col">我 − 队友</th>' : '') + '</tr>';
     const body = rows.map(({metric, sampleCount, me, teammate, delta}) => {
       const difference = delta === 0 ? '0' : Math.abs(delta) < 0.05
         ? (delta > 0 ? '+<0.1' : '−<0.1') : (delta > 0 ? '+' : '−') + fmtNum(Math.abs(delta));
       return `<tr><th scope="row"><span>${esc(metric.label.replace(/^个人/,''))}</span>`
         + `<small>${sampleCount} 场</small></th>`
-        + (compare ? `<td>${fmtNum(me)}</td>` : '')
-        + `<td class="search-peer-value">${fmtNum(teammate)}</td>`
+        + (self ? `<td class="search-self-value">${fmtNum(me)}</td>` : compare ? `<td>${fmtNum(me)}</td>` : '')
+        + (self ? '' : `<td class="search-peer-value">${fmtNum(teammate)}</td>`)
         + (compare ? `<td>${esc(difference)}</td>` : '') + '</tr>';
     }).join('');
-    return `<div class="search-comparison"><table><thead>${header}</thead><tbody>${body}</tbody></table></div>`;
+    return `<div class="search-comparison"><table><thead>${header}</thead><tbody>${body}</tbody></table></div>`
+      + (compare && rows.length > 1 ? '<p class="search-comparison-note">只对比双方都有该项结算的同场记录。</p>' : '');
+  }
+
+  function renderPlayerRadar(result) {
+    const jobs = result.comparisonJobs;
+    if (!jobs.length) {
+      return '<div class="search-empty"><p>符合条件的同场记录都来自团队打工竞赛。</p>'
+        + '<p>在问题中加上「竞赛」，即可单独对比这些场次。</p></div>';
+    }
+    const radar = window.SalmonRadar;
+    const self = result.spec.subject === 'me';
+    const options = {method:radar.selectedMethod('player')};
+    const {me, peer} = self ? {me:radar.model(jobs, options)} : radar.playerModels(jobs, result.spec.player.key, options);
+    if (!me.count) return '<div class="search-empty">暂无完整的四人结算数据，无法绘制五维图。</div>';
+    const plot = self ? radar.plot(me, {personal:true})
+      : window.SalmonRadarCompare.comparisonPlot(me, peer, '我与队友的同场五维图', '绿色实线代表我，紫色虚线代表队友。');
+    const rows = me.rows.map((d, i) => `<tr><th scope="row">${d.key === 'deaths' ? '生存' : esc(d.label)}</th>`
+      + `<td>${fmtNum(d.index)}%</td>`
+      + (peer ? `<td class="search-peer-value">${fmtNum(peer.rows[i].index)}%</td>` : '') + '</tr>').join('');
+    const contestNote = self || result.kind !== 'profile' ? ''
+      : jobs.length < result.matchedCount ? `<span>对比已排除 ${result.matchedCount - jobs.length} 场团队打工竞赛。</span>`
+      : jobs.some(j => j.rule === 'TEAM_CONTEST') ? '<span>竞赛分工不同，个人数据仅供参考</span>' : '';
+    const shareNotes = '<p>全队场均的四分之一为 100%。被救援越少，生存指数越高，最高 200%。</p>';
+    const indexNotes = self ? radar.leadNotes.slice(0,3).map(note=>`<p>${note}</p>`).join('')
+      : `<p>双方每场各与另外三人比较，领先得 1 分，平手得半分，落后得 0 分。被救援越少，生存得分越高。</p><p>${radar.performanceIndex.formula}</p>`;
+    const notes = me.count < 2 ? shareNotes : `<div class="search-radar-rules">
+      <div aria-hidden="${!me.lead}">${indexNotes}</div>
+      <div aria-hidden="${me.lead}">${shareNotes}</div>
+    </div>`;
+    return `<div class="search-player-radar">
+      ${radar.figure(me, plot)}
+      <div class="search-radar-values">
+        <div class="radar-legend"><span><i class="radar-key personal"></i>我</span>${peer ? '<span><i class="radar-key historical"></i>队友</span>' : ''}<span><i class="radar-key ${self ? 'baseline' : 'reference'}"></i>${me.lead?radar.performanceIndex.parity:'100% 均分基准'}</span></div>
+        <div class="search-comparison"><table><thead><tr><th scope="col">${me.lead?radar.performanceIndex.label:'指数'}</th><th scope="col">我</th>${peer ? '<th scope="col">队友</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+      </div>
+      <div class="search-radar-notes"><strong>五维图采用 ${me.count} 场完整的四人结算。</strong>${contestNote}
+        ${notes}
+      </div>
+      ${window.SalmonRadarExport?.controls(jobs,{id:'search-radar',available:true})??''}
+    </div>`;
+  }
+
+  function bindPlayerViews(results, result) {
+    const panel = results.querySelector?.('#search-player-panel');
+    if (!panel) return;
+    const buttons = results.querySelectorAll('[data-player-view]');
+    const viewKey = result.spec.player?.key ?? selfRadarKey;
+    function refreshRadar() {
+      panel.innerHTML = renderPlayerRadar(result);
+      window.SalmonRadar.bindMethod(results, 'player', refreshRadar);
+      if (panel.querySelector?.('[data-radar-export-menu]')) {
+        const player = result.spec.subject === 'me' ? null : result.spec.player;
+        const scope = result.tags.filter(t => t.startsWith('范围：')).join(' · ');
+        window.SalmonRadarExport.bind(result.comparisonJobs,null,window.SALMON_DATA.player??'',{
+          root:panel,method:window.SalmonRadar.selectedMethod('player'),
+          search:{key:player?.key,name:player?.name,scope}
+        });
+      }
+    }
+    const select = button => {
+      if (button.getAttribute('aria-pressed') === 'true') return;
+      const radar = button.dataset.playerView === 'radar';
+      radarPlayerKey = radar ? viewKey : null;
+      if (radar) refreshRadar();
+      else panel.innerHTML = renderPlayerStats(result);
+      for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    };
+    for (const button of buttons) {
+      button.onclick = () => select(button);
+      if (button.dataset.playerView === 'radar' && viewKey === radarPlayerKey) select(button);
+    }
   }
 
   function renderResult(result) {
     if (!result) return renderInitialGuide();
-    const tagsHtml = renderTags(result.tags, result.spec?.player)
+    const tagsHtml = renderTags(result.tags, result.spec)
       + (result.ok ? renderWeaponScope(result.spec) : '');
     if (result.status === 'ambiguous_teammate' && result.spec.choices) {
       return tagsHtml + renderHeadline(result) + renderTeammates(result);
@@ -461,7 +573,7 @@ window.SalmonSearch = (() => {
     }
     if (result.kind === 'teammates') return tagsHtml + headlineHtml + renderTeammates(result);
     if (result.kind === 'comparison' || result.kind === 'profile') {
-      return tagsHtml + headlineHtml + renderPlayerStats(result);
+      return tagsHtml + headlineHtml + `<div id="search-player-panel">${renderPlayerStats(result)}</div>`;
     }
     if (result.kind === 'aggregate' && result.summary) {
       return `${tagsHtml}${headlineHtml}${renderAggregate(result)}`;
@@ -512,6 +624,8 @@ window.SalmonSearch = (() => {
   let completion = null;
   let searchGuide = null;
   let playerResult = null;
+  const selfRadarKey = Symbol('self');
+  let radarPlayerKey = null;
   let pickedShiftId = null;
 
   function updateShiftButton(dialog) {
@@ -861,6 +975,11 @@ window.SalmonSearch = (() => {
       window.addEventListener('resize', hideTip);
 
       dialog.addEventListener('change', e => {
+        if (e.target?.id === 'search-rate-min') {
+          run(dialog.querySelector('#search-input').textContent, {minSharedJobs:Number(e.target.value)});
+          dialog.querySelector('#search-rate-min')?.focus({preventScroll:true});
+          return;
+        }
         if (e.target?.name !== 'search-scope') return;
         pickedShiftId = null;
         updateShiftButton(dialog);
@@ -893,6 +1012,12 @@ window.SalmonSearch = (() => {
           run(chipSelection.label);
           return;
         }
+        const board = findClosest(e.target, '[data-search-board]', 'data-search-board')?.dataset?.searchBoard;
+        if (board && playerResult) {
+          run(dialog.querySelector('#search-input').textContent, {board});
+          dialog.querySelector('.search-boards [aria-pressed="true"]')?.focus({preventScroll:true});
+          return;
+        }
         const row = findClosest(e.target, '[data-search-person]', 'data-search-person');
         if (row && playerResult) {
           const index = Number(row.dataset.searchPerson);
@@ -922,9 +1047,10 @@ window.SalmonSearch = (() => {
     }
   }
 
-  function run(rawText, {keepGuide = false} = {}) {
+  function run(rawText, {keepGuide = false, minSharedJobs, board} = {}) {
     completion?.dismiss();
     if (!keepGuide) searchGuide?.dismiss();
+    const previousSpec = playerResult?.spec;
     playerResult = null;
     const text = String(rawText ?? '').trim();
     if (text !== chipSelection?.label) chipSelection = null;
@@ -954,8 +1080,13 @@ window.SalmonSearch = (() => {
         }).join('')
         : text;
       const defaultScope = pickedShiftId ? 'chosen_shift' : dialog?.querySelector('input[name="search-scope"]:checked')?.value ?? 'all';
-      result = engine.search(chipSelection?.query ?? (query || '记录'), window.SALMON_DATA, getCurrentShiftId(), {defaultScope,pickedShiftId});
-      if (result.kind === 'teammates' || result.spec.choices) playerResult = result;
+      const question = chipSelection?.query ?? (query || '记录');
+      if (previousSpec?.raw === question.trim()) {
+        minSharedJobs ??= previousSpec.minSharedJobs;
+        board ??= previousSpec.teammateBoard;
+      }
+      result = engine.search(question, window.SALMON_DATA, getCurrentShiftId(), {defaultScope,pickedShiftId,minSharedJobs,board});
+      if (result.spec.teammateBoard || result.spec.choices) playerResult = result;
     } else {
       result = {
         ok: false,
@@ -976,6 +1107,7 @@ window.SalmonSearch = (() => {
     if (resultsEl) {
       resultsEl.innerHTML = renderResult(result);
       bindExclusionHelp(resultsEl);
+      if (result.comparisonJobs) bindPlayerViews(resultsEl, result);
       const body = dialog.querySelector('.search-body');
       if (body) body.scrollTop = 0;
     }
@@ -1016,6 +1148,7 @@ window.SalmonSearch = (() => {
   }
 
   function close() {
+    radarPlayerKey = null;
     completion?.dismiss();
     const dialog = getDialog();
     if (!dialog || !isDialogOpen(dialog)) return;

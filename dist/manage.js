@@ -54,13 +54,24 @@
     const run=state.sync.last,description=authPhase==='starting'?'正在准备登录':authPhase==='submitting'?'正在验证登录':authPhase==='waiting'?'等待任天堂授权':state.sync.active?`同步中 ${run?.done??0} / ${run?.total??0}`:state.sync.paused==='auth_required'?'登录已失效，请重新连接':state.connected?'账号已连接':'未连接账号，可导入记录';
     const previous=run?.state==='failed'||run?.state==='interrupted'?`上次同步未完成（${stamp(run.finished)}）：${errors[run.error]??'同步未完成'}。`:'';
     const disconnected=needsLogin()&&!['starting','submitting','waiting'].includes(authPhase)&&!state.sync.active;
-    setText(document.querySelector('#sync-status'),`${state.records} 场已保存 · ${disconnected?'':description}`);
-    document.querySelector('#quick-connect').hidden=!disconnected;
-    setText(document.querySelector('#quick-connect'),state.sync.paused==='auth_required'?'重新连接账号':'未连接账号');
+    const idle=state.connected&&!state.sync.active&&!['starting','submitting','waiting'].includes(authPhase);
+    const failed=idle&&(state.sync.paused||(previous&&run.error!=='auth_required'&&run.error));
+    const partial=failed&&run?.total>run?.done?` · 已新增 ${run.added??0} 场，剩余 ${run.total-run.done} 场`:'';
+    const issue=state.sync.paused==='auth_required'?description:
+      (state.sync.paused?'自动同步已暂停：':'')+(errors[failed]??'同步未完成');
+    const schedule=idle&&!state.sync.paused&&state.sync.automaticAt
+      ?' · '+(failed?'自动同步最早重试：':'下次自动同步：')+stamp(state.sync.automaticAt):'';
+    const diagnose=failed&&!disconnected;
+    setText(document.querySelector('#sync-status'),`${state.records} 场已保存 · ${failed?issue+partial+' ':disconnected?'':description}`);
+    document.querySelector('#sync-status').classList.toggle('sync-problem',!!failed);
+    document.querySelector('#quick-connect').hidden=!disconnected&&!diagnose;
+    setText(document.querySelector('#quick-connect'),diagnose?'诊断与排查':state.sync.paused==='auth_required'?'重新连接账号':'未连接账号');
     document.querySelector('#quick-connect').disabled=busy;
-    setText(document.querySelector('#sync-last'),` · 上次成功同步：${stamp(state.sync.lastSuccess)}`);
+    setText(document.querySelector('#sync-last'),` · 上次成功同步：${stamp(state.sync.lastSuccess)}${schedule}`);
     const {cooldown,retryAt}=paintRetryButtons();
-    const details=document.querySelector('#sync-details');if(details)setText(details,`${description}。${previous}上次导入：${stamp(state.lastImport)}。${state.sync.paused?'自动同步已暂停：'+(errors[state.sync.paused]??state.sync.paused)+'。':''}${cooldown?'手动可同步：'+stamp(retryAt)+'。':''}${state.sync.autoMinutes&&!state.sync.paused&&state.sync.nextAttempt>Date.now()?'自动同步最早重试：'+stamp(state.sync.nextAttempt)+'（同时遵循所选同步间隔）。':''}`);
+    const renewal=run?.renewalFailed&&state.connected?'战绩已保存。登录续期暂未完成，下次同步时会重试。':'';
+    const autoRetry=previous&&state.sync.automaticAt>Date.now()?'自动同步最早重试：'+stamp(state.sync.automaticAt)+'。':'';
+    const details=document.querySelector('#sync-details');if(details)setText(details,`${description}。${previous}${renewal}上次导入：${stamp(state.lastImport)}。${state.sync.paused?'自动同步已暂停：'+(errors[state.sync.paused]??state.sync.paused)+'。':''}${cooldown?'手动可同步：'+stamp(retryAt)+'。':''}${autoRetry}`);
     paintAuth();
   }
   function refresh(){
@@ -75,7 +86,8 @@
       paintStatus();const run=state.sync.last,runKey=run?run.id+':'+run.state:'';
       const version=JSON.stringify([state.records,state.lastImport,runKey]);
       if(lastRun!==null&&run&&lastRun!==runKey&&!state.sync.active){
-        quickReport(run.state==='success'?`同步完成，新增 ${run.added??0} 场记录。`:`本次同步未完成：${errors[run.error]??'请在数据与同步中查看状态'}。`,run.state!=='success');
+        if(run.state!=='success')quickReport(`本次同步未完成：${errors[run.error]??'请在数据与同步中查看状态'}。`,true);
+        else quickReport(run.renewalFailed?`战绩已保存，新增 ${run.added??0} 场。登录续期暂未完成，下次同步时会重试。`:`同步完成，新增 ${run.added??0} 场记录。`);
       }
       lastRun=runKey;
       if(needsData||(!state.sync.active&&loadedVersion!==version)){
@@ -127,7 +139,7 @@
     </ol>
     <div id="auth-steps" hidden><p id="auth-expiry"></p><label for="auth-link">③ 粘贴按钮的返回链接</label><input id="auth-link" type="password" autocomplete="off" spellcheck="false" aria-describedby="auth-link-help" placeholder="npf71b963c1b7b6d119://auth…"><p id="auth-link-help">链接仅提交给本机服务，无需发到聊天窗口。</p><button class="button primary" id="finish-auth" disabled>完成连接</button></div>
     <details class="auth-faq"><summary>没有看到按钮，或链接提示无效？</summary><p>请使用这次生成的登录页面，重新复制“选择此账号”按钮的完整链接。若已跳转到 App、链接过期或关掉了登录页面，点击“重新生成登录链接”再试。</p><p>登录和刷新由 nxapi 处理，无需配置客户端 ID。登录缓存保存在本机数据卷；认证过程需要向第三方认证服务发送短期令牌。</p></details></section>
-    <section id="sync-settings" tabindex="-1"><h3>同步设置</h3><p id="sync-details"></p><button class="button primary" id="sync-now">立即同步</button><label class="auto-label">自动同步<select id="auto-sync"><option value="0">关闭自动同步</option><option value="15">每 15 分钟</option><option value="30">每 30 分钟</option><option value="60">每小时</option><option value="120">每 2 小时</option></select></label><p>程序运行期间自动同步；登录或战绩服务异常时暂停，已保存的战绩仍可查看。</p></section>
+    <section id="sync-settings" tabindex="-1"><h3>同步设置</h3><p id="sync-details"></p><button class="button primary" id="sync-now">立即同步</button><label class="auto-label">自动同步<select id="auto-sync"><option value="0">关闭自动同步</option><option value="15">每 15 分钟</option><option value="30">每 30 分钟</option><option value="60">每小时</option><option value="120">每 2 小时</option></select></label><p>开启后，程序运行期间会自动同步。网络中断时会依次等待 5、15、30 分钟重试。登录失效时请重新连接账号。</p></section>
     <section><h3>诊断与排查</h3><p>检查本地服务、战绩读取、同步与更新状态，导出不含账号凭据和战绩明细的诊断报告。</p><button class="button" id="open-diagnostics">一键诊断与导出</button></section>
     <section><h3>版本与更新</h3><p id="manage-update-status">启动时自动检查新版，也可以在这里手动检查和更新。</p><button class="button" id="open-update">查看版本与更新</button></section><section><h3>备份与恢复</h3><p>备份包含原始战绩和排班汇总，不包含登录凭据或图片缓存。恢复会合并同账号记录，不覆盖现有记录。备份含玩家昵称，请妥善保存。</p><a class="button" href="/api/backup" download>下载数据备份</a><label class="file-picker">选择备份<input id="restore-file" type="file" accept=".json,application/json"></label><button class="button" id="restore-backup">恢复并合并</button></section>
     <section><h3>暂未纳入统计的记录</h3><p>缺少排班信息、结算不完整或暂不支持的模式仍会保存，但不计入场均。</p><div id="excluded-records"></div></section></div>`;
@@ -165,7 +177,7 @@
     if(section==='account'){const account=document.querySelector('#account-section');account.scrollIntoView({block:'start'});account.focus({preventScroll:true})}
   };
   document.querySelector('#nav-manage').onclick=()=>window.openManage();
-  document.querySelector('#quick-connect').onclick=()=>window.openManage({section:'account'});
+  document.querySelector('#quick-connect').onclick=()=>needsLogin()?window.openManage({section:'account'}):window.SalmonDiagnostics.open();
   document.querySelector('#quick-sync').onclick=()=>startSync(true);
   document.querySelector('#data-refresh-note').textContent=window.hasLoadedData()?'暂显示本标签页上次读取的战绩，正在后台更新。':'';
   refresh().catch(()=>{});

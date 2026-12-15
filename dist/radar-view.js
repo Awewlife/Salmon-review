@@ -12,6 +12,7 @@ window.SalmonRadarView=(()=>{
   function mount(root,jobs,shift,player,{single=false,history=false}={}){
     let from=0,to=jobs.length-1;
     const ranged=!single&&!history;
+    const view=history?'history':'overview';
     const saved=ranged&&ranges.get(shift.id);
     if(saved){
       const start=jobs.findIndex(j=>j.id===saved.from),end=jobs.findIndex(j=>j.id===saved.to);
@@ -23,8 +24,11 @@ window.SalmonRadarView=(()=>{
     function update(){
       const selected=select(jobs,from,to);from=selected.from;to=selected.to;
       if(ranged){start.value=String(from);end.value=String(to)}
-      content.innerHTML=window.SalmonRadar.render(selected.jobs,{single,compact:single,history})+window.SalmonRadarExport.controls(selected.jobs,{id:history?'career-radar':'radar'});
-      window.SalmonRadarExport.bind(selected.jobs,shift,player,{single,history,root:content});
+      const radar=window.SalmonRadar;
+      const method=radar.selectedMethod(view);
+      content.innerHTML=radar.render(selected.jobs,{single,compact:single,history,method})+window.SalmonRadarExport.controls(selected.jobs,{id:history?'career-radar':'radar'});
+      radar.bindMethod(content,view,update);
+      window.SalmonRadarExport.bind(selected.jobs,shift,player,{single,history,method,root:content});
       const help=content.querySelector('.radar-help'),button=help?.querySelector('button'),tip=help?.querySelector('[role="tooltip"]');
       if(help){
         const show=()=>{

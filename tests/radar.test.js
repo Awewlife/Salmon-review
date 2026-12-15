@@ -8,7 +8,7 @@ const {model,render}=ctx.window.SalmonRadar;
 const keys=['eggs','kills','power','rescues','deaths'];
 const job=(values)=>({players:values.map((v,i)=>({key:'p'+i,me:i===0,...Object.fromEntries(keys.map(k=>[k,v]))}))});
 test('radar divides personal average by team quarter average, not average of match percentages',()=>{
- const m=model([job([10,10,10,10]),job([90,0,0,10])]);
+ const m=model([job([10,10,10,10]),job([90,0,0,10])],{method:'share'});
  assert.equal(m.count,2);assert.equal(m.rows.length,5);
  for(const d of m.rows){assert.equal(d.personal,50);assert.equal(d.baseline,17.5);assert.ok(Math.abs(d.percent-285.714285714)<1e-8)}
  assert.equal(m.max,300);
@@ -108,7 +108,7 @@ test('history combines all shifts and archive exclusions once, without using off
  const last={...job([90,0,0,10]),id:'b',shift:'s2',index:1,time:'2026-10-03T00:00:00Z'};
  const interrupted={...job([0,0,0,0]),id:'c',time:'2026-10-04T00:00:00Z',interrupted:true,supported:false};
  const data={jobs:[last,first],chartJobs:[last,first,interrupted],excluded:[{id:'c',time:interrupted.time},{id:'d',time:'2026-09-30T00:00:00Z'}],record:{enemies:[{count:99999}]}};
- const before=JSON.stringify(data),history=ctx.window.SalmonRadar.historyJobs(data),m=model(history);
+ const before=JSON.stringify(data),history=ctx.window.SalmonRadar.historyJobs(data),m=model(history,{method:'share'});
  assert.deepEqual(Array.from(history,j=>j.id),['d','a','b','c']);
  assert.equal(m.count,2);assert.equal(m.excluded,2);assert.equal(m.rows[0].personal,50);
  assert.ok(Math.abs(m.rows[0].index-285.714285714)<1e-8);assert.equal(JSON.stringify(data),before);
@@ -134,4 +134,80 @@ test('empty or excluded-only local archive remains an explicit no-data state',()
  assert.doesNotMatch(render(jobs,{history:true}),/<svg/);
  assert.throws(()=>exporter.svg(jobs,null,'',{history:true}));
  assert.match(ctx.window.SalmonRadar.historyRange([{time:'invalid'}]),/日期未提供/);
+});
+
+test('the multi-job performance index gives ties 100% and a clean sweep 200%',()=>{
+ const jobs=[job([0,0,0,0]),job([100,0,100,10])];
+ const lead=model(jobs);
+ assert.equal(lead.method,'lead');
+ assert.equal(lead.reference,100);
+ assert.equal(lead.max,200);
+ assert.deepEqual(Array.from(ctx.window.SalmonRadar.rings(lead)),[50,100,150,200]);
+ assert.ok(lead.rows.every(d=>d.personal===50 && d.baseline===26.25 && !d.capped));
+ for(const row of lead.rows.slice(0,4))assert.equal(row.index,4/6*200);
+ assert.equal(lead.rows[4].index,2/6*200);
+ const zeros=model([job([0,0,0,0]),job([0,0,0,0])]);
+ assert.ok(zeros.rows.every(d=>d.index===100));
+ const even=model([job([1,0,0,0]),job([0,5,5,5])]);
+ assert.ok(even.rows.every(d=>d.index===100));
+ assert.ok(model(jobs,{method:'share'}).rows.every((d,i)=>d.personal===lead.rows[i].personal&&d.baseline===lead.rows[i].baseline));
+ const reversed=job([0,1,2,3]);reversed.players.reverse();
+ assert.deepEqual(Array.from(model([reversed,reversed]).rows,d=>d.index),[0,0,0,0,200]);
+});
+
+test('multi-job methods and their exports keep the same grid, expanding only for large shares',()=>{
+ const grid=svg=>svg.match(/<polygon [^>]*class="radar-(?:grid|baseline)"\/>/g);
+ for(const [values,outer] of [[[4,3,3,2],200],[[7,2,2,1],250],[[10,0,0,0],400]]){
+   const jobs=[job(values),job(values)];
+   const index=model(jobs),share=model(jobs,{method:'share'});
+   assert.equal(index.max,outer);
+   assert.equal(share.max,outer);
+   assert.equal(index.rows[0].index,200);
+   assert.ok(share.rows.every(row=>row.index<=outer));
+   const expected=grid(render(jobs));
+   assert.equal(expected.length,outer/50+1);
+   assert.deepEqual(grid(render(jobs,{method:'share'})),expected);
+   for(const method of ['lead','share'])assert.deepEqual(grid(exporter.svg(jobs,shift,'',{method}).svg),expected);
+ }
+ const j=job([4,3,3,2]);
+ j.players[0].deaths=90;
+ assert.equal(model([j,j]).max,200);
+ assert.equal(model([j,j],{method:'share'}).max,200);
+ assert.equal(model([j,{...j,interrupted:true}]).max,150);
+});
+
+test('single or only remaining valid job keeps the original radar even after a multi-job selection',()=>{
+ const a=job([1,20,20,20]),b=job([0,0,0,0]);b.players[2].kills=null;
+ const selected=[a,b,{...a,interrupted:true}];
+ assert.equal(model(selected,{method:'lead'}).method,'share');
+ assert.equal(model(selected).excluded,2);
+ assert.doesNotMatch(render(selected),/data-radar-method|同场表现指数/);
+ assert.match(render(selected),/200%（封顶）/);
+ assert.match(exporter.svg(selected,shift,'',{method:'lead'}).svg,/200%（封顶）/);
+ const compact=render([a],{single:true,compact:true});
+ assert.doesNotMatch(compact,/data-radar-method/);
+ assert.match(compact,/<details class="radar-values">[\s\S]*<\/details><\/div><\/div>$/);
+});
+
+test('both radar methods export exactly their visible chart, reference and explanation',()=>{
+ const jobs=[job([0,0,0,0]),job([1,20,20,20])];
+ for(const method of ['lead','share'])for(const history of [false,true]){
+   const options={method,history};
+   const html=render(jobs,options);
+   const svg=exporter.svg(jobs,shift,'',options).svg;
+   assert.ok(html.includes('data-radar-method="'+method+'" aria-pressed="true"'));
+   assert.ok(svg.includes(html.match(/<svg\b[\s\S]*?<\/svg>/)[0].replace('<svg ','<svg x="150" y="150" width="600" height="492" ')));
+   assert.doesNotMatch(svg,/data-radar-method|NaN|Infinity/);
+   for(const text of [html,svg]){
+     if(method==='lead'){
+       assert.match(text,/同场表现指数/);assert.match(text,/100% 持平/);assert.match(text,/平手得半分/);
+       assert.match(text,/总得分 ÷ 比较次数 × 200%/);
+       assert.match(text,/>150%<\/text>/);assert.match(text,/>200%<\/text>/);
+       assert.doesNotMatch(text,/50% 持平|同场领先率|封顶|100% 基准/);
+     }else{
+       assert.match(text,/全队 25% · 100% 基准/);assert.match(text,/200%（封顶）/);
+       assert.doesNotMatch(text,/100% 持平|平手得半分/);
+     }
+   }
+ }
 });

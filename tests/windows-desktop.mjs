@@ -36,6 +36,9 @@ async function request(port,resource,init={}){
   return resource.startsWith('/api/')?reply.json():reply.text();
 }
 try {
+  const probe=spawnSync(process.execPath,['--no-warnings','server/desktop.js','--probe'],{...options,timeout:45000});
+  assert.equal(probe.status,0,'Installer startup probe failed');
+  assert.equal(fs.existsSync(path.join(data,'salmon.sqlite')),false);
   const {launchCli}=await import(pathToFileURL(path.join(app,'server/nxapi-cli.js')));
   const cli=launchCli(path.join(local,'profile'),['--version']);
   let output='';
@@ -55,7 +58,14 @@ try {
     assert.equal(status.version,version);
     assert.equal(status.connected,false);
     assert.equal(status.records,0);
-    assert.deepEqual(await request(port,'/api/update/status'),{enabled:false,desktop:true});
+    const update=await request(port,'/api/update/status');
+    assert.equal(update.desktop,true);
+    assert.equal(update.enabled,true);
+    assert.equal(update.automatic,false);
+    assert.match(await request(port,'/salmonid-aliases.js'),/SalmonidAliasText/);
+    const dictionary=fs.readFileSync(path.join(app,'dist','salmonid-aliases.txt'),'utf8');
+    fs.writeFileSync(path.join(data,'salmonid-aliases.txt'),dictionary.replace('垫肩飞鱼 =','垫肩飞鱼 = 测试别名、'));
+    assert.match(await request(port,'/salmonid-aliases.js'),/测试别名/);
     const documents=['REGULAR','BIG_RUN','TEAM_CONTEST'].flatMap((rule,index)=>{
       const {record,summary}=fixture({id:'example-'+index,rule,start:'2026-09-'+(11+index*2)+'T00:00:00Z'});
       if(rule==='REGULAR'){
@@ -78,6 +88,7 @@ try {
     assert.ok(result.groups?.length===2||result.items?.length>0);
     const job=snapshot.jobs.find(j=>j.rule==='REGULAR');
     checkEnglishJobSearch(ctx.window.SalmonSearchEngine,snapshot,job.shift,job.id);
+    assert.equal(ctx.window.SalmonSearchEngine.search('杀测试别名最多的一场',snapshot,job.shift).items[0]?.value,4);
     assert.match(await request(port,'/'),/search-dialog/);
     console.log('Port fallback, empty startup, import, restore and three-mode search passed');
   }finally{

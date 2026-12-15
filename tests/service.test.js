@@ -118,9 +118,63 @@ test('network failure permits manual retry at five seconds while automatic backo
   t.mock.timers.tick(1);tasks=new Tasks(store,account,fail);
   assert.throws(()=>tasks.start({automatic:true}),/cooldown/);
   tasks.start();await tasks.completion;
-  assert.equal(tasks.status().nextAttempt,Date.now()+600000);
-  t.mock.timers.tick(600000);tasks.runner=async()=>{};
+  assert.equal(tasks.status().nextAttempt,Date.now()+900000);
+  t.mock.timers.tick(900000);tasks.runner=async()=>{};
   tasks.start({automatic:true});await tasks.completion;assert.equal(store.get('failures'),0);
+});
+
+test('scheduler retries transient sync failures after 5, 15, 30 min even on the two-hour setting',async t=>{
+  const {store,account,tasks}=await setup(t);tasks.stop();
+  t.mock.timers.enable({apis:['Date'],now:1900000000000});
+  account.read=()=>({backend:'nxapi-cli',profile:'fixture'});
+  store.set('autoMinutes',120);
+  let attempts=0;
+  const run=async input=>{
+    if(input.action!=='sync')return;
+    if(++attempts<=4)throw new Error('network');
+  };
+  let scheduler=new Tasks(store,account,run);
+  scheduler.tick();await scheduler.completion;
+  for(const [index,delay] of [5,15,30,120].entries()){
+    assert.equal(scheduler.status().automaticAt,Date.now()+delay*60000);
+    t.mock.timers.tick(delay*60000-1);
+    scheduler=new Tasks(store,account,run);
+    scheduler.tick();assert.equal(attempts,index+1);
+    t.mock.timers.tick(1);
+    store.set('autoMinutes',0);scheduler.tick();assert.equal(attempts,index+1);
+    store.set('autoMinutes',120);
+    scheduler.updateLocked=true;scheduler.tick();assert.equal(attempts,index+1);
+    scheduler.updateLocked=false;scheduler.tick();await scheduler.completion;
+    assert.equal(attempts,index+2);
+  }
+  assert.equal(scheduler.status().last.state,'success');
+  assert.equal(store.get('failures'),0);
+  t.mock.timers.tick(30*60000);scheduler.tick();assert.equal(attempts,5);
+  assert.equal(scheduler.status().automaticAt,Date.now()+90*60000);
+});
+
+test('renewal warnings require a complete local list and never refresh career in the affected run',async t=>{
+  const {store,account,tasks}=await setup(t),f=fixture();
+  account.read=()=>({backend:'nxapi-cli',profile:'fixture'});
+  t.mock.timers.enable({apis:['Date'],now:1900000000000});
+  let save=false,careerCalls=0;
+  tasks.runner=async(input,emit)=>{
+    if(input.action==='career'){careerCalls++;return}
+    await emit('summary',f.summary);
+    if(save)await emit('record',f.record);
+    await emit('progress',{done:1,total:1});
+    return {done:1,total:1,renewalFailed:true};
+  };
+  tasks.start();await tasks.completion;
+  assert.equal(tasks.status().last.state,'failed');assert.equal(tasks.status().last.error,'network');
+  save=true;t.mock.timers.tick(5000);tasks.start();await tasks.completion;
+  const status=tasks.status();
+  assert.equal(status.last.state,'success');assert.equal(status.last.added,1);
+  assert.equal(status.last.error,null);assert.equal(status.last.renewalFailed,true);
+  assert.equal(status.lastSuccess,new Date().toISOString());assert.equal(status.paused,null);
+  assert.equal(store.get('failures'),0);assert.equal(careerCalls,0);assert.equal(store.get('careerPending'),true);
+  assert.equal(new Tasks(store,account).status().last.renewalFailed,true);
+  tasks.reconnected();assert.equal(tasks.status().last.renewalFailed,undefined);
 });
 
 test('rate limits apply to both paths across restart and reconnection, respecting the boundary',async t=>{

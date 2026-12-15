@@ -15,6 +15,14 @@ const fixtures=()=>({
 const response=value=>({ok:true,status:200,json:async()=>value});
 const pending=signal=>new Promise((resolve,reject)=>{if(signal.aborted)reject(new Error(secret));else signal.addEventListener('abort',()=>reject(new Error(secret)),{once:true})});
 
+test('desktop update phases and failures are allowlisted without leaking installer details',()=>{
+  const {safeUpdate}=api();
+  for(const phase of ['waiting','installing','current'])assert.equal(safeUpdate({enabled:true,desktop:true,phase}).phase,phase);
+  const d=safeUpdate({enabled:true,desktop:true,phase:'failed',failure:'install',path:secret});
+  assert.equal(d.reason,'unhealthy');
+  assert.ok(!JSON.stringify(d).includes(secret));
+});
+
 test('diagnostics uses only local reads and exports an allowlisted aggregate report',async()=>{
   const f=fixtures(),calls=[],progress=[];
   const report=await api().collect({fetcher:async(url,options)=>{calls.push(url);assert.equal(options.method,undefined);assert.equal(options.body,undefined);return response(f[url])},context:{userAgent:'Mozilla/5.0 (Windows NT 10.0) Chrome/154.0 Edg/154.0 '+secret,displayCachePresent:true,token:secret},onProgress:r=>progress.push(JSON.stringify(r))});
@@ -25,6 +33,15 @@ test('diagnostics uses only local reads and exports an allowlisted aggregate rep
   assert(!JSON.stringify(report).includes(secret));assert(!progress.join('').includes(secret));
 });
 
+test('a renewal warning preserves the successful sync and exports no private error payload',async()=>{
+  const f=fixtures(),s=f['/api/status'].sync;s.last.renewalFailed=true;s.automaticAt=1900000000000;
+  const report=await api().collect({fetcher:async url=>response(f[url])});
+  const service=report.checks[0];assert.equal(service.status,'warning');
+  assert.equal(service.details.sync.last.state,'success');
+  assert.equal(service.details.sync.last.renewalFailed,true);
+  assert.equal(service.details.sync.automaticAt,s.automaticAt);
+  assert(!JSON.stringify(report).includes(secret));
+});
 test('unavailable service still yields exportable storage/update failures and skips heavy data read',async()=>{
   const calls=[];const report=await api().collect({fetcher:async url=>{calls.push(url);throw new Error(secret)}});
   assert.equal(report.state,'complete');assert.equal(calls.length,3);assert(!calls.includes('/api/data'));

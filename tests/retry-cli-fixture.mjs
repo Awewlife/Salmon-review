@@ -12,5 +12,6 @@ createYargs(['retry-probe']).command('retry-probe',false,()=>{},async()=>{
     const storage={getItem:async()=>[0,1,2,3].map(i=>({time:time+i*1000,error_data:'SECRET'})),setItem:async()=>{throw new Error('limiter must not alter attempts')}};
     await checkUseLimit(storage,'splatnet3','fixture-account');
   }
+  if(mode==='unavailable')throw await ErrorResponse.fromResponse(new Response('SECRET',{status:503}),'Non-200 status code');
   throw await ErrorResponse.fromResponse(new Response('SECRET',{status:429,headers:{'Retry-After':'42'}}),'Too many requests');
 }).parse();

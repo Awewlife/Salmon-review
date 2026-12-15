@@ -53,9 +53,17 @@ export async function syncCli(input,emit,{launch=launchCli,signal,interval=500}=
     await scan();
     if(signal?.aborted)throw new Error('interrupted');
     if(launchFailed)throw new Error('internal');
-    if(exitCode!==0)throw cliError(stderr);
-    if(!history)throw new Error('upstream');
-    const progress=JSON.parse(lastProgress);
+    const progress=lastProgress?JSON.parse(lastProgress):null;
+    if(exitCode!==0){
+      const error=cliError(stderr);
+      // Only a positively identified background failure can be downgraded.
+      // Progress counts persisted IDs acknowledged by the parent for this fresh list.
+      if(exitCode===1&&error.renewalFailed&&progress?.total>0&&progress.done===progress.total){
+        return {...progress,renewalFailed:true};
+      }
+      throw error;
+    }
+    if(!progress)throw new Error('upstream');
     if(progress.done!==progress.total)throw new Error('interrupted');
     return progress;
   }finally{

@@ -25,17 +25,20 @@ export async function githubFetch(url,{timeout=30000,token,asset=false,transport
     return r;
   }throw new Error('invalid_source');
 }
-async function smallJSON(url,options){
+export async function smallJSON(url,options){
   const r=await githubFetch(url,options);let size=0;const chunks=[];
   for await(const chunk of r.body){size+=chunk.length;if(size>512*1024)throw new Error('invalid_manifest');chunks.push(chunk)}
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-export function validateManifest(envelope,key,expectedVersion,platform=runtimePlatform()){
-  manifestAsset(platform);
+export function signedPayload(envelope,key){
   if(typeof envelope?.payload!=='string'||typeof envelope.signature!=='string'||envelope.payload.length>50000)throw new Error('invalid_signature');
   const payload=Buffer.from(envelope.payload,'base64');
   if(!verify(null,payload,key,Buffer.from(envelope.signature,'base64')))throw new Error('invalid_signature');
-  const m=JSON.parse(payload);
+  return JSON.parse(payload);
+}
+export function validateManifest(envelope,key,expectedVersion,platform=runtimePlatform()){
+  manifestAsset(platform);
+  const m=signedPayload(envelope,key);
   if(m.format!==1||![1,2].includes(m.updaterProtocol)||m.dataFormat!==1||m.platform!==platform||!versionPattern.test(m.version)||m.version!==expectedVersion||m.repository!==repository||m.image!==`salmon-review:${m.version}`||!/^\w{40}$/.test(m.commit)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>2*1024**3||!/^[a-f0-9]{64}$/.test(m.sha256)||!Array.isArray(m.imageIds)||!m.imageIds.length||!m.imageIds.every(id=>/^sha256:[a-f0-9]{64}$/.test(id)))throw new Error('invalid_manifest');
   if(m.asset!==`salmon-review-${m.version}-${platform.replace('/','-')}.tar.gz`)throw new Error('invalid_manifest');
   return m;

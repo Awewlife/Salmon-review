@@ -279,6 +279,41 @@ test('QuerySpec exports defaults, metrics, aliases and context-aware quick queri
   assert.ok(dynamicQuick.some(q => q.includes('漂浮落难船')));
 });
 
+test('quick queries total gold scales for the selected shift and find the personal Big Shot record', () => {
+  const e = createEngine(), data = sampleData();
+  const gold = '这期出了多少金鳞片', bigShot = '杀铁球鱼最多的一场';
+  for (const queries of [e.QUICK_QUERIES, e.quickQueries(data, 'shift-1')]) {
+    assert.ok(queries.includes(gold) && queries.includes(bigShot));
+    assert.ok(!queries.includes('倒地最少的是哪一场'));
+  }
+  data.jobs[2].scales.gold = 1;
+  const scales = e.search(gold, data, 'shift-1');
+  assert.equal(scales.spec.scope, 'current_shift');
+  assert.equal(scales.spec.metric.key, 'scales.gold');
+  assert.equal(scales.spec.operation, 'sum');
+  assert.equal(scales.summary.value, 3);
+  assert.match(scales.message, /2 场有鳞片记录/);
+  assert.equal(e.search(gold, data, 'shift-2').summary.value, 1);
+  const none = e.search(gold, {jobs:[makeJob()]}, 'shift-1');
+  assert.equal(none.status, 'no_matches');
+  assert.match(none.message, /没有可统计的鳞片记录/);
+  const zero = e.search(gold, {jobs:[makeJob({scales:{gold:0,silver:1,bronze:6}})]}, 'shift-1');
+  assert.equal(zero.summary.value, 0);
+  assert.match(zero.message, /金鳞片合计 0 片/);
+  const record = e.search(bigShot, data, 'shift-1');
+  assert.equal(record.spec.operation, 'max');
+  assert.equal(record.spec.metric.key, 'boss.me');
+  assert.deepEqual(ids(record), ['job-3']);
+  assert.equal(record.items[0].value, 4);
+
+  // A dynamic replacement for Flyfish must not duplicate the fixed Big Shot chip.
+  for (const name of ['铁球鱼', 'Big Shot']) {
+    const queries = e.quickQueries({jobs:[makeJob({bosses:[{name,me:3,appeared:3}]})]});
+    const bosses = queries.map(q => e.parseQuery(q, data).filters.boss);
+    assert.equal(bosses.filter(boss => boss === '铁球鱼').length, 1);
+  }
+});
+
 test('typical natural language queries: kills, eggs, slang bosses, stage win rate, and team metrics', () => {
   const engine = createEngine();
   const data = sampleData();
@@ -714,10 +749,83 @@ test('teammate Boss breakdowns explain the NSO limitation without hiding support
   assert.equal(e.search('这期 @小明#1001 总击杀', d, 'shift-1').summary.value, 5);
 });
 
+test('named Salmonid kills default to the total without overriding explicit job and ranking requests', () => {
+  const engine = createEngine();
+  const jobs = [2, 0, 4, 9].map((me, i) => makeJob({
+    id:'shot-' + i, shift:i < 2 ? 'a' : 'b', interrupted:i === 3,
+    bosses:[{name:'铁球鱼',me,team:me+1,appeared:me+2}]
+  }));
+  const data = {jobs, shifts:[{id:'b'},{id:'a'}]};
+  for (const query of ['铁球击杀','铁球鱼击杀数','击倒铁球','铁球击杀次数','铁球鱼 个人击杀','铁球总击杀','鐵球魚擊殺','Big Shot kills','テッキュウ討伐数']) {
+    const r = engine.search(query,data);
+    assert.equal(r.spec.operation,'sum',query);
+    assert.equal(r.summary.sampleCount,3,query);
+    assert.equal(r.summary.value,6,query);
+    assert.equal(r.kind,'aggregate',query);
+    assert.ok(r.tags.includes('方式：合计'));
+    assert.deepEqual(Array.from(r.summary.recentBossValues),Array.from(r.summary.recentJobs,j=>j.bosses[0].me+' 只'));
+  }
+  assert.equal(engine.search('本期铁球击杀',data,'a').summary.value,2);
+  assert.equal(engine.search('全队铁球击杀',data).summary.value,9);
+  assert.equal(engine.search('铁球平均击杀',data).summary.value,2);
+  assert.equal(engine.search('铁球击杀最多',data).summary.value,4);
+  assert.equal(engine.search('铁球击杀最少',data).summary.value,0);
+  assert.deepEqual(ids(engine.search('铁球击杀前2场',data)),['shot-2','shot-0']);
+  assert.equal(engine.search('铁球击杀记录',data).spec.operation,'list');
+  assert.equal(engine.search('遇到铁球几次',data).spec.operation,'count');
+  assert.equal(engine.search('铁球击杀多少场',data).spec.operation,'count');
+  assert.equal(engine.search('单场铁球击杀',data).spec.operation,'max');
+  assert.equal(engine.search('铁球出现',data).spec.operation,'max');
+  assert.equal(engine.search('击杀',data).spec.operation,'max');
+});
+
+test('my profile uses my six averages, valid jobs and metric-specific counts', () => {
+  const e=createEngine(), d=sharedArchive();
+  d.jobs[0].players[0].assist=null;
+  d.jobs[1].players[0].deaths=0;
+  d.jobs[2].players.reverse(); // Identify the local player by flag, not position.
+  for (const q of [' 我 ', '我的场均数据', '我的場均數據', 'Me', 'My averages', '自分', '自分の平均データ']) {
+    const r=e.search(q,d);
+    assert.equal(r.kind,'profile',q);
+    assert.equal(r.spec.subject,'me');
+    assert.equal(r.spec.player,null);
+    assert.ok(r.tags.includes('统计对象为本人'));
+    assert.equal(r.message,'有效对局 4 场');
+    assert.equal(r.excludedCount,1);
+    assert.equal(r.summary.operation,'avg');
+    assert.deepEqual(Object.fromEntries(r.summary.rows.map(row=>[row.metric.key,[row.me,row.sampleCount]])),{
+      'me.kills':[12,4], 'me.eggs':[35.75,4], 'me.assist':[4,3],
+      'me.power':[720,4], 'me.rescues':[2,4], 'me.deaths':[0.75,4]
+    });
+    assert.ok(r.summary.rows.every(row=>row.teammate===null && row.delta===null));
+  }
+});
+
+test('my profile follows scopes without intercepting metric, list or teammate requests', () => {
+  const e=createEngine(), d=sharedArchive();
+  const eggs=(q,opts)=>e.search(q,d,'shift-1',opts).summary.rows.find(row=>row.metric.key==='me.eggs').me;
+  assert.equal(eggs('我',{defaultScope:'current_shift'}),33);
+  assert.equal(eggs('我本期的场均数据'),33);
+  assert.equal(eggs('上一期我的场均数据',{defaultScope:'current_shift'}),44);
+  assert.equal(eggs('我',{defaultScope:'chosen_shift',pickedShiftId:'shift-2'}),44);
+  assert.equal(eggs('2026-10-06 我的场均数据'),12);
+  assert.equal(eggs('我在漂浮落难船的场均数据'),35.75);
+  assert.equal(e.search('我的场均搬蛋',d).summary.value,35.75);
+  assert.equal(e.search('我杀怪最多的一场',d).spec.operation,'max');
+  assert.equal(e.search('我用滚筒的场次',d).spec.operation,'list');
+  assert.equal(e.search('我和@旧名字对比',d).kind,'comparison');
+  d.jobs[3].players[1].name='我';
+  const renamed={...d,jobs:[...d.jobs]};
+  assert.equal(e.search('我的场均数据',renamed).spec.subject,'me');
+  assert.equal(e.search('@我',renamed).spec.subject,'teammate');
+  assert.deepEqual(Array.from(e.search('我',contestArchive()).comparisonJobs,j=>j.id),['r1','b1','c1','c2']);
+});
+
 test('comparison uses pairwise complete jobs and supports personal statistics, totals and differences', () => {
   const e=createEngine(),d=sharedArchive();
   const profile=e.search('@旧名字的数据',d);
   assert.equal(profile.kind,'profile');
+  assert.equal(profile.message,'有效同场 2 场');
   assert.equal(profile.summary.rows.length,6);
   for(const q of ['我和旧名字对比','对比我和@小明#1001','@旧名字和我的场均表现对比']) {
     const comparison=e.search(q,d);
@@ -736,6 +844,180 @@ test('comparison uses pairwise complete jobs and supports personal statistics, t
   assert.equal(e.search('我和旧名字累计搬蛋对比',d).summary.rows[0].delta,16);
   assert.equal(e.search('我和旧名字最高击杀对比',d).summary.rows[0].delta,6);
   assert.equal(e.search('我和旧名字谁击杀铁球鱼更多',d).status,'unsupported_player_metric');
+  const assist=e.search('我和旧名字对比协助搬蛋',d);
+  assert.equal(assist.message,'有效同场 1 场');
+  assert.equal(assist.comparisonJobs.length,1);
+});
+
+test('profile and comparison radar use the same filtered shared jobs and five complete dimensions', () => {
+  const e=createEngine(), d=contestArchive();
+  const ctx = vm.createContext({window:{}});
+  for (const name of ['metrics','radar','radar-compare']) vm.runInContext(distSource(name+'.js'),ctx);
+  const {SalmonRadar:radar,SalmonRadarCompare:compare}=ctx.window;
+  const profile=e.search('@阿明',d);
+  assert.equal(profile.message,'有效同场 4 场');
+  assert.deepEqual(Array.from(profile.comparisonJobs,j=>j.id),['r1','b1']);
+  const pair=e.search('我和@阿明对比',d);
+  assert.equal(pair.message,'有效同场 2 场');
+  assert.deepEqual(pair.comparisonJobs,profile.comparisonJobs);
+  assert.deepEqual(Array.from(e.search('竞赛@阿明',d).comparisonJobs,j=>j.id),['c1','c2']);
+  assert.deepEqual(Array.from(e.search('本期我和@阿明对比',d,'c').comparisonJobs,j=>j.id),['c1','c2']);
+  const id=profile.spec.player.key;
+  const {me,peer}=radar.playerModels(profile.comparisonJobs,id);
+  assert.equal(me.count,2);
+  assert.equal(peer.count,me.count);
+  assert.equal(me.rows[0].personal,30);
+  assert.equal(peer.rows[0].personal,20);
+  assert.equal(me.rows[0].baseline,peer.rows[0].baseline);
+  assert.equal(me.method,'lead');
+  assert.equal(peer.method,'lead');
+  assert.equal(me.reference,100);
+  assert.equal(peer.reference,100);
+  assert.equal(me.max,200);
+  assert.equal(peer.max,200);
+  assert.equal(me.rows[4].index,2/3*200);
+  assert.equal(peer.rows[4].index,0);
+  const share=radar.playerModels(profile.comparisonJobs,id,{method:'share'});
+  assert.equal(share.me.rows[4].index,125);
+  assert.equal(share.peer.rows[4].index,62.5);
+  assert.deepEqual(Array.from(me.rows,d=>d.key),['eggs','kills','power','rescues','deaths']);
+  const svg=compare.comparisonPlot(me,peer,'同场对比','图例');
+  assert.match(svg,/class="radar-personal"/);
+  assert.match(svg,/class="radar-historical"/);
+  assert.doesNotMatch(svg,/最近|历史/);
+  d.jobs[1].players[3].power=null;
+  const incomplete=radar.playerModels(profile.comparisonJobs,id);
+  assert.equal(incomplete.me.count,1);
+  assert.equal(incomplete.peer.count,1);
+  assert.equal(incomplete.me.method,'share');
+  assert.equal(incomplete.peer.method,'share');
+  assert.equal(incomplete.me.rows[1].personal,13);
+  assert.equal(radar.playerModels(profile.comparisonJobs,'unknown').peer.count,0);
+});
+
+function rankingArchive(lastCrew = 'ceg') {
+  const crews = ['abc','abc','abc','abd','abd','acd','ade','bef',lastCrew];
+  const jobs = crews.map((crew,i) => {
+    const job = makeJob({id:'job-' + i});
+    [...crew].forEach((key,j) => Object.assign(job.players[j+1], {key,name:'队员' + key}));
+    return job;
+  });
+  return {jobs, shifts:[{id:'shift-1'}]};
+}
+
+test('most frequent teammate defaults to five, honors explicit limits and includes ties at fifth', () => {
+  const e = createEngine(), data = rankingArchive();
+  const query = '和我一起次数最多的队友是谁';
+  const ranked = e.search(query,data);
+  assert.equal(ranked.spec.limit,5);
+  assert.deepEqual(Array.from(ranked.items, r => [r.rank,r.player.key,r.count]), [
+    [1,'a',7],[2,'b',6],[3,'c',5],[4,'d',4],[5,'e',3]
+  ]);
+  assert.equal(e.search('队友排名前1',data).items.length,1);
+  assert.equal(e.search('本期队友同场排行前3名',data,'shift-1').items.length,3);
+  assert.equal(e.search('队友排名前10',data).items.length,7);
+  assert.deepEqual(Array.from(e.search(query,rankingArchive('cfg')).items, r => r.rank), [1,2,3,4,5,5]);
+  assert.equal(e.search(query,{jobs:[makeJob()]}).items.length,3);
+});
+
+function teammateRatesArchive() {
+  const jobs = [];
+  for (const [key,count,wins] of [['a',10,5],['b',6,5],['c',3,3],['d',2,2],['e',6,4],['f',3,2],['g',3,0]]) {
+    for (let i=0; i<count; i++) {
+      const shift = i < 3 ? 'shift-1' : 'shift-2';
+      const teammate = {key,name:i===0 ? '旧名'+key : '同名',appearance:{nameId:'100'+key}};
+      const job = makeJob({id:key+i,shift,teammate,clear:i<wins,time:`2026-10-${10+i}T01:00:00Z`});
+      job.players[2] = {...teammate}; // A duplicate row must never inflate the denominator.
+      job.players[3].key = 'once-'+job.id;
+      jobs.push(job);
+    }
+  }
+  jobs.push({...jobs[0],id:'invalid',interrupted:true});
+  return {jobs,shifts:[{id:'shift-1'},{id:'shift-2'}]};
+}
+
+test('teammate ranking switches preserve filters, sample thresholds, ties and contest policy',()=>{
+  const e=createEngine(), d=teammateRatesArchive();
+  for(const job of d.jobs){
+    const p=job.players[1];
+    p.eggs=({a:20,b:30,c:30,d:50})[p.key]??0;
+    p.kills=p.key==='a'?18:4;
+    if(job.id==='b0')p.eggs=null;
+    if(job.id==='b1')p.eggs=0;
+    job.players[2]={...p};
+  }
+  const q='和我一起次数最多的队友是谁';
+  const byEggs=e.search(q,d,null,{board:'eggs'});
+  assert.equal(byEggs.spec.teammateBoard,'eggs');
+  assert.equal(byEggs.summary.value,30);
+  assert.deepEqual(Array.from(byEggs.items.slice(0,3),r=>[r.player.key,r.count,r.average]),[['c',3,30],['b',5,24],['a',10,20]]);
+  assert.equal(e.search('队友场均搬蛋排行',d).items[0].player.key,'c');
+  assert.equal(e.search('队友场均击杀前5名',d).items[0].player.key,'a');
+  assert.equal(e.search('谁的场均搬蛋最高',d).items[0].player.key,'c');
+  assert.equal(e.search('场均搬蛋最低的队友',d).items[0].average,0);
+  assert.equal(e.search(q,d,null,{board:'eggs',minSharedJobs:1}).items[0].player.key,'d');
+  assert.equal(e.search(q,d,null,{board:'rate'}).items[0].rate,100);
+  const filtered=e.search('本期'+q,d,'shift-1',{board:'kills'});
+  assert.equal(filtered.items[0].count,3);
+  assert.equal(filtered.spec.scope,'current_shift');
+  const {before,after}=filtered.spec.resolve;
+  assert.equal(e.search(before+'@#a '+after,d,'shift-1').summary.sampleCount,3);
+  assert.equal(e.search('本期队友场均击杀',d,'shift-1').items[0].count,3);
+  for (const j of d.jobs) if(j.players[1].key==='a') j.rule='TEAM_CONTEST';
+  assert.equal(e.search(q,d).items[0].count,10);
+  assert.ok(!e.search(q,d,null,{board:'kills'}).items.some(r=>r.player.key==='a'));
+  assert.equal(e.search('竞赛队友场均击杀',d).items[0].count,10);
+});
+
+test('which teammate has the highest clear rate ranks shared jobs, never the overall rate or frequency', () => {
+  const e = createEngine(), data = teammateRatesArchive();
+  for (const query of ['和哪个队友的通过率最高','跟谁一起打胜率最高？','我和谁的通关率最高','胜率最高的队友是谁','队友通过率排行']) {
+    const result = e.search(query,data);
+    assert.equal(result.kind,'teammates',query);
+    assert.equal(result.spec.minSharedJobs,3);
+    assert.equal(result.summary.eligibleCount,6);
+    assert.equal(result.summary.value,100);
+    assert.deepEqual(Array.from(result.items,r=>[r.rank,r.player.key,r.clears,r.count]),[
+      [1,'c',3,3],[2,'b',5,6],[3,'e',4,6],[3,'f',2,3],[5,'a',5,10]
+    ],query);
+    assert.equal(result.items[4].rate,50);
+  }
+  assert.equal(e.search('队友胜率前2名',data).items.length,2);
+  assert.equal(e.search('跟谁通过率最低',data).items[0].player.key,'g');
+  assert.equal(e.search('和我一起次数最多的队友是谁',data).items[0].player.key,'a');
+  assert.equal(e.search('通过率最高',data).spec.operation,'win_rate');
+  assert.equal(e.search('和@旧名d一起的胜率',data).summary.sampleCount,2);
+  assert.equal(e.search('和旧名d一起的通过率',data).summary.sampleCount,2);
+  assert.equal(e.search('和没有这人一起的通过率',data).status,'unknown_teammate');
+  assert.equal(e.search('和没有这人的通过率',data).status,'unknown_teammate');
+});
+
+test('teammate rate minimum is evaluated after shift and other filters, with explicit ties and no global fallback', () => {
+  const e=createEngine(), data=teammateRatesArchive(), query='和哪个队友的通过率最高';
+  const ranked=(n,scope='')=>e.search(scope+query,data,'shift-1',{minSharedJobs:n});
+  assert.equal(ranked(5).items[0].player.key,'b');
+  assert.equal(ranked(1).summary.tieCount,23); // Includes the 21 single-job wins.
+  assert.deepEqual(Array.from(ranked(1).items.slice(0,2),r=>r.player.key),['c','d']);
+  assert.equal(ranked(3,'本期').summary.tieCount,4);
+  const none=ranked(5,'本期');
+  assert.equal(none.status,'no_matches');
+  assert.equal(none.summary,null);
+  assert.match(none.message,/5 场/);
+  assert.equal(ranked(3,'上一期').items[0].count,3);
+  assert.equal(ranked(3,'上一期').items[0].player.key,'b');
+  assert.equal(ranked(3,'鲑坝').status,'no_matches');
+  const kingData = rankingArchive();
+  kingData.jobs.forEach((j,i)=>{j.king={name:'横纲',clear:i>=6}});
+  const king=e.search('本期破船和谁打横纲胜率最高',kingData,'shift-1');
+  assert.equal(king.items[0].player.key,'e');
+  assert.equal(king.items[0].clears,3);
+  assert.equal(king.items[0].count,3);
+  const {before,after}=king.spec.resolve;
+  const detail=e.search(before+'@#e '+after,kingData,'shift-1');
+  assert.equal(detail.spec.scope,'current_shift');
+  assert.equal(detail.spec.filters.stage,'漂浮落难船');
+  assert.equal(detail.summary.kingBattle,true);
+  assert.equal(detail.summary.value,king.items[0].rate);
 });
 
 test('most frequent teammates count each ID once per valid job, support filters and preserve ties', () => {
@@ -743,7 +1025,8 @@ test('most frequent teammates count each ID once per valid job, support filters 
   for (const q of ['和我一起次数最多的队友是谁','谁和我一起打得最多','我最常和谁组队','跟我一起打工场次最多的是谁']) {
     const r=e.search(q,d);
     assert.equal(r.kind,'teammates',q);
-    assert.equal(r.items.length,1);
+    assert.equal(r.items.length,11); // One leader and ten teammates tied for second.
+    assert.ok(r.items.slice(1).every(row=>row.rank===2&&row.count===1));
     assert.equal(r.items[0].player.name,'小明');
     assert.equal(r.items[0].player.key,'a');
     assert.equal(r.items[0].count,2);
@@ -1845,7 +2128,7 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     dispatchEvent(evt) { events[evt.type]?.(evt); }
   };
   const ctx = vm.createContext({window,Event});
-  for (const name of ['i18n-catalog','reference-i18n','i18n','search-engine']) {
+  for (const name of ['i18n-catalog','reference-i18n','i18n','metrics','radar','radar-compare','search-engine']) {
     vm.runInContext(distSource(name + '.js'), ctx);
   }
   ctx.document = {
@@ -1867,6 +2150,51 @@ test('translated guidance, quick queries, filters and statistics use complete ph
   };
   ui.open(); check(dialog.innerHTML);
   assert.match(dialog.innerHTML, /aria-controls="search-guide"/);
+  assert.match(dialog.innerHTML, /data-search-chip="这期出了多少金鳞片"/);
+  assert.match(dialog.innerHTML, /data-search-chip="杀铁球鱼最多的一场"/);
+  assert.doesNotMatch(dialog.innerHTML, /data-search-chip="倒地最少的是哪一场"/);
+  window.SALMON_DATA = rankingArchive();
+  clicks.click({target:{dataset:{searchChip:'和我一起次数最多的队友是谁'}}});
+  assert.equal((results.innerHTML.match(/data-search-person=/g) ?? []).length,5);
+  assert.match(results.innerHTML, /#5<\/strong>/);
+  check(results.innerHTML);
+  window.SALMON_DATA = teammateRatesArchive();
+  const rateQuery = '和哪个队友的通过率最高';
+  ui.run(rateQuery);
+  assert.match(results.innerHTML,/按队友统计通过率/);
+  assert.match(results.innerHTML,/value="3" selected/);
+  assert.match(results.innerHTML,/通过 5 \/ 6 场/);
+  assert.match(results.innerHTML,/83\.3%/);
+  check(results.innerHTML);
+  const changeMinimum = value => clicks.change({target:{id:'search-rate-min',value}});
+  changeMinimum('20');
+  assert.match(results.innerHTML,/没有同场满 20 场/);
+  assert.match(results.innerHTML,/value="20" selected/);
+  assert.doesNotMatch(results.innerHTML,/data-search-person/);
+  check(results.innerHTML);
+  changeMinimum('1');
+  assert.equal(input.textContent,rateQuery);
+  assert.match(results.innerHTML,/23 人并列第 1 名/);
+  assert.match(results.innerHTML,/<summary>另有 18 人并列第 1 名/);
+  assert.match(results.innerHTML,/data-search-person="22"/);
+  assert.equal(ui.run(rateQuery).spec.minSharedJobs,1);
+  check(results.innerHTML);
+  const switchBoard=searchBoard=>clicks.click({target:{closest:sel=>sel==='[data-search-board]'?{dataset:{searchBoard}}:null}});
+  switchBoard('kills');
+  assert.match(results.innerHTML,/按队友统计场均击杀/);
+  assert.match(results.innerHTML,/value="1" selected/);
+  assert.equal(input.textContent,rateQuery);
+  check(results.innerHTML);
+  switchBoard('count');
+  assert.doesNotMatch(results.innerHTML,/search-rate-min/);
+  switchBoard('eggs');
+  assert.match(results.innerHTML,/按队友统计场均搬蛋/);
+  assert.match(results.innerHTML,/value="1" selected/);
+  check(results.innerHTML);
+  ui.run('本期通过率');
+  assert.doesNotMatch(results.innerHTML,/search-rate-min/);
+  assert.equal(ui.run(rateQuery).spec.minSharedJobs,3);
+  window.SALMON_DATA = data;
   ui.run('本期胜率');
   const original = results.innerHTML;
   toggle.click();
@@ -1934,7 +2262,73 @@ test('translated guidance, quick queries, filters and statistics use complete ph
     '上上期击杀最多','上上上期胜率','2026-10-01至2026-10-15胜率','12月32日','排班击杀最多']) {
     ui.run(query); check(results.innerHTML);
   }
-  const query = queries[4];
+  // The chart is opt-in, shares the current query and never replaces the input.
+  const playerPanel = {};
+  const views = ['table','radar'].map(playerView=>({
+    dataset:{playerView}, 'aria-pressed':String(playerView==='table'),
+    getAttribute(attr){return this[attr]}, setAttribute(attr,value){this[attr]=value}
+  }));
+  const methodButtons = ['lead','share'].map(radarMethod=>({
+    dataset:{radarMethod},
+    getAttribute(attr){return String(playerPanel.innerHTML.includes('data-radar-method="'+radarMethod+'" '+attr+'="true"'))}
+  }));
+  results.querySelector = selector=>selector==='#search-player-panel'?playerPanel:null;
+  results.querySelectorAll = selector=>selector==='[data-player-view]'?views:selector==='[data-radar-method]'?methodButtons:[];
+  window.SALMON_DATA=contestArchive();
+  ui.run('@阿明');
+  assert.match(results.innerHTML,/有效同场 4 场/);
+  assert.match(results.innerHTML,/data-player-view="radar"/);
+  check(results.innerHTML);
+  views[1].onclick();
+  assert.equal(views[1]['aria-pressed'],'true');
+  assert.equal(input.textContent,'@阿明');
+  assert.match(playerPanel.innerHTML,/五维图采用 2 场/);
+  assert.match(playerPanel.innerHTML,/对比已排除 2 场团队打工竞赛/);
+  assert.match(playerPanel.innerHTML,/radar-comparison-chart/);
+  assert.match(playerPanel.innerHTML,/100% 持平/);
+  assert.match(playerPanel.innerHTML,/同场表现指数/);
+  const activeRules=()=>playerPanel.innerHTML.match(/<div aria-hidden="false">([\s\S]*?)<\/div>/)[1];
+  const radarGrid=()=>playerPanel.innerHTML.match(/<polygon [^>]*class="radar-grid[^"]*"\/>/g);
+  const grid=radarGrid();
+  assert.equal(grid.length,4);
+  assert.match(activeRules(),/总得分 ÷ 比较次数 × 200%/);
+  assert.doesNotMatch(activeRules(),/最高 200%/);
+  check(playerPanel.innerHTML);
+  methodButtons[1].onclick();
+  assert.match(playerPanel.innerHTML,/100% 均分基准/);
+  assert.deepEqual(radarGrid(),grid);
+  assert.match(activeRules(),/最高 200%/);
+  assert.doesNotMatch(activeRules(),/总得分/);
+  assert.equal(input.textContent,'@阿明');
+  assert.equal(window.SalmonRadar.selectedMethod('history'),'lead');
+  check(playerPanel.innerHTML);
+  methodButtons[0].onclick();
+  assert.match(playerPanel.innerHTML,/100% 持平/);
+  assert.match(playerPanel.innerHTML,/五维图采用 2 场/);
+  views[0].onclick();
+  assert.doesNotMatch(playerPanel.innerHTML,/<svg/);
+  assert.match(playerPanel.innerHTML,/协助搬蛋/);
+  ui.run('我的场均数据');
+  assert.match(results.innerHTML,/有效对局 4 场/);
+  assert.match(results.innerHTML,/<th scope="col">我<\/th>/);
+  assert.equal((results.innerHTML.match(/class="search-self-value"/g) ?? []).length,6);
+  assert.doesNotMatch(results.innerHTML,/有效同场|search-peer-value|<th scope="col">队友/);
+  check(results.innerHTML);
+  views[1].onclick();
+  assert.match(playerPanel.innerHTML,/五维图采用 4 场/);
+  assert.match(playerPanel.innerHTML,/个人五维图/);
+  assert.match(playerPanel.innerHTML,/100% 持平/);
+  assert.match(playerPanel.innerHTML,/总得分 ÷ 比较次数 × 200%/);
+  assert.doesNotMatch(playerPanel.innerHTML,/radar-comparison-chart|队友|对比已排除/);
+  check(playerPanel.innerHTML);
+  methodButtons[1].onclick();
+  assert.match(playerPanel.innerHTML,/100% 均分基准/);
+  check(playerPanel.innerHTML);
+  views[0].onclick();
+  assert.match(playerPanel.innerHTML,/search-self-value/);
+  window.SALMON_DATA = data;
+  const query = '本期搬蛋前3场';
+  assert.ok(queries.includes(query));
   clicks.click({target:{dataset:{searchChip:query}}});
   assert.equal(input.textContent, 'Current shift top 3 by Golden Eggs');
   assert.match(results.innerHTML, /data-search-job=/);

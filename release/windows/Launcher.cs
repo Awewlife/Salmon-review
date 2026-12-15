@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows.Forms;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
 
 [assembly: AssemblyTitle("Salmon Review")]
 [assembly: AssemblyProduct("Salmon Review")]
@@ -37,11 +38,18 @@ internal static class Launcher {
                 }
                 return 0;
             }
+            Application.EnableVisualStyles();
             bool first;
             using (var open = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEvent, out first)) {
                 if (!first) { if (!quiet) open.Set(); return 0; }
-                using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEvent))
-                    return Run(open, exit, quiet);
+                using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEvent)) {
+                    int result;
+                    do {
+                        result = Run(open, exit, quiet);
+                        quiet = true;
+                    } while (result == -1);
+                    return result;
+                }
             }
         } catch {
             if (!quiet) Error(Text("无法启动，请重新安装并检查本地数据目录的权限。", "Unable to start. Reinstall the app and check data folder permissions."));
@@ -49,8 +57,26 @@ internal static class Launcher {
         }
     }
 
+    static bool Install(string local, string expected) {
+        string folder = Path.Combine(local, "Salmon Review", "updates");
+        string file = Path.Combine(folder, "setup.exe");
+        try {
+            // Hold the verified file read-only until Windows has opened the image.
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var sha = SHA256.Create()) {
+                string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                if (!String.Equals(expected, actual, StringComparison.Ordinal)) return false;
+                var start = new ProcessStartInfo(file, "/S /SALMONUPDATE") {
+                    WorkingDirectory = folder, UseShellExecute = false
+                };
+                foreach (string key in new [] {"NODE_OPTIONS","NODE_PATH","NODE_EXTRA_CA_CERTS"})
+                    start.EnvironmentVariables.Remove(key);
+                using (var setup = Process.Start(start)) return setup != null;
+            }
+        } catch { return false; }
+    }
+
     static int Run(EventWaitHandle open, EventWaitHandle exit, bool quiet) {
-        Application.EnableVisualStyles();
         string root = AppDomain.CurrentDomain.BaseDirectory;
         string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
         if (String.IsNullOrEmpty(local) || !Path.IsPathRooted(local)) throw new IOException();
@@ -68,6 +94,7 @@ internal static class Launcher {
         using (var menu = new ContextMenuStrip())
         using (var timer = new System.Windows.Forms.Timer { Interval = 200 }) {
             int port = 0;
+            string digest = null;
             bool stopping = false, show = !quiet;
             Action stop = delegate {
                 if (stopping) return;
@@ -90,6 +117,8 @@ internal static class Launcher {
             tray.DoubleClick += delegate { display(); };
             child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs msg) {
                 int value;
+                if (msg.Data != null && msg.Data.Length == 72 && msg.Data.StartsWith("INSTALL ", StringComparison.Ordinal))
+                    Interlocked.Exchange(ref digest, msg.Data.Substring(8));
                 if (msg.Data != null && msg.Data.StartsWith("READY ", StringComparison.Ordinal)
                     && Int32.TryParse(msg.Data.Substring(6), out value) && value > 0 && value <= 65535)
                     Interlocked.CompareExchange(ref port, value, 0);
@@ -113,6 +142,10 @@ internal static class Launcher {
             finally {
                 tray.Visible = false;
                 if (!child.HasExited) { stop(); child.WaitForExit(10000); }
+            }
+            if (child.HasExited && child.ExitCode == 42) {
+                child.WaitForExit(); // Flush the private stdout channel.
+                return Install(local, digest) ? 0 : -1;
             }
             if (!stopping || !child.HasExited || child.ExitCode != 0) {
                 if (!quiet) Error(Text("本地服务已停止。请检查磁盘空间和数据目录的访问权限后重新打开。", "The local service stopped. Check free space and data folder permissions, then reopen the app."));
